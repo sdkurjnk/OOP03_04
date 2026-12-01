@@ -1,0 +1,15 @@
+# 이벤트 목록. 한 주의 행동이 끝난 뒤 조건을 검사해, 맞으면 씬을 연다.
+# 형식: 이벤트id | 우선순위(클수록 먼저) | once 또는 repeat | 조건 | 씬id
+
+paper_submit    | 90 | once | paper >= 100                                    | paper_submit
+overwork        | 80 | once | stamina <= 20                                   | overwork
+burnout_warning | 80 | once | mental <= 25                                    | burnout_warning
+first_meeting   | 70 | once | week == 1                                       | first_meeting
+lab_meeting     | 70 | once | week == 4                                       | lab_meeting
+midterm_meeting | 70 | once | week == 8                                       | midterm_meeting
+conference      | 50 | once | professor >= 70                                 | conference
+senior_collab   | 50 | once | senior >= 65 and research >= 45                 | senior_collab
+rival_request   | 40 | once | week >= 6 and research >= 50 and rival < 45     | rival_request
+rival_friend    | 40 | once | rival >= 60                                     | rival_friend
+junior_help     | 40 | once | junior >= 60                                    | junior_help
+escape_offer    | 30 | once | week >= 10 and professor <= 30                  | escape_offer

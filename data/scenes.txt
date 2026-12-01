@@ -1,0 +1,120 @@
+# 이벤트 씬 대본. 코드를 고치지 않고 이 파일만 편집해 씬을 추가할 수 있다.
+#
+# @scene 씬id | 화면에 나올 제목
+# 노드id line 화자 | 대사 [| 다음]          화자: 인물 id, me(나), -(지문)
+# 노드id choice                              바로 아래 '>' 줄들이 선택지
+#   > 문구 | 효과 | 다음
+# 노드id if 조건 | 참일 때 | 거짓일 때       화면에 나오지 않는 분기
+# 노드id do 효과 [| 다음]                    선택 없이 적용되는 효과
+#
+# '다음'을 비우면 파일에서 바로 아래 노드로 간다. end는 씬 종료.
+# 효과: mental +10, professor -5, flag 이름, unflag 이름   (쉼표로 여러 개)
+# 조건: mental <= 25 / senior >= 60 and research >= 45 / flag 이름 / not (...)
+# 인물 id: professor, senior, rival, junior   스탯: research, mental, stamina, paper
+
+@scene first_meeting | 첫 면담
+n1 line - | 대학원 첫 주. 지도교수 연구실 문을 두드린다.
+n2 line professor | 왔나. 한 학기 동안 뭘 해 보고 싶은지 말해 보게.
+n3 choice
+  > 준비해 온 주제를 직접 제안한다 (인정받을 기회, 대신 긴장된다) | research +3, professor +3, mental -3 | n4
+  > 교수님이 주시는 주제를 받겠다고 한다 (마음은 편하다) | professor +1, mental +2 | n5
+n4 line professor | 거칠지만 방향은 나쁘지 않군. 다음 주까지 구체화해 오게. | end
+n5 line professor | 그럼 이 논문 세 편부터 읽어 오게.
+
+@scene lab_meeting | 첫 랩미팅 발표
+n1 line - | 4주차 랩미팅. 내 발표 차례가 왔다.
+n2 if research >= 35 | good1 | bad1
+good1 line professor | 한 달 만에 이 정도면 괜찮군. 계속 밀어붙이게.
+good2 do professor +5, mental +5 | end
+bad1 line professor | ...그래서 지난 한 달 동안 한 게 이건가?
+bad2 do mental -8
+bad3 line - | 발표가 끝나고 자리로 돌아오자 손이 떨린다.
+bad4 choice
+  > 윤 선배에게 도와 달라고 한다 (빚을 지지만 빨리 배운다) | senior +4, research +3 | bad5
+  > 혼자 밤을 새워 메운다 (몸이 축난다) | stamina -10, research +5 | bad6
+bad5 line senior | 처음엔 다 그래. 내가 쓰던 코드 줄게, 이것부터 돌려 봐. | end
+bad6 line - | 새벽 네 시, 연구실에는 서버 팬 소리만 들린다.
+
+@scene burnout_warning | 번아웃의 신호
+n1 line - | 아침에 눈을 떴는데 몸이 침대에서 떨어지지 않는다.
+n2 line - | 연구실 메신저 알림이 서른 개 쌓여 있다.
+n3 choice
+  > 누군가에게 힘들다고 털어놓는다 | - | n4
+  > 아무 일 없는 척 출근한다 (진도는 나가지만 속은 더 깎인다) | mental -5, paper +3, flag pushed_through | n8
+n4 if senior >= 50 | n5 | n7
+n5 line senior | 너 요즘 표정이 안 좋더라. 이번 주 세미나 발표는 내가 대신할게.
+n6 do mental +15, senior +3 | end
+n7 line - | 털어놓을 만큼 가까운 사람이 떠오르지 않아 일기장에만 적었다.
+n7b do mental +5 | end
+n8 line - | 모니터 앞에 앉긴 했다. 글자가 눈에 들어오지 않는다.
+
+@scene overwork | 과로
+n1 line - | 복도에서 눈앞이 하얘졌다. 벽을 짚고 겨우 섰다.
+n2 line junior | 선배님! 괜찮으세요? 얼굴이 종이 같아요.
+n3 choice
+  > 병원에 다녀온다 (하루를 통째로 비운다) | stamina +20, professor -2 | n4
+  > 에너지 음료로 버틴다 (당장은 움직인다) | stamina +6, mental -5 | n5
+n4 line - | 수액을 맞고 나오니 하늘이 파랗다. 오랜만에 본 하늘이다. | end
+n5 line - | 세 캔째를 땄다. 심장이 귀 옆에서 뛴다.
+
+@scene midterm_meeting | 중간 면담
+n1 line professor | 학기가 절반 지났네. 논문은 어디까지 왔나.
+n2 if paper >= 40 | good1 | bad1
+good1 line professor | 좋아. 이 속도면 학기 안에 투고할 수 있겠어.
+good2 do professor +8, mental +5 | end
+bad1 line professor | 이 속도로는 학기 안에 못 끝내네. 자네 생각은 어떤가.
+bad2 do mental -10
+bad3 choice
+  > 주차별 계획을 세워서 보여 드린다 (약속한 만큼 부담이 생긴다) | professor +4, mental -3 | bad4
+  > 실험이 계속 실패했다고 사정을 설명한다 (당장은 넘어간다) | professor -4, mental +3 | bad5
+bad4 line professor | 계획은 좋군. 2주 뒤에 다시 보지. | end
+bad5 line professor | 사정 없는 대학원생은 없네.
+
+@scene conference | 학회 동행
+n1 line professor | 다음 달 학회에 같이 가지. 포스터 자리가 하나 남았는데, 자네가 서 보겠나?
+n2 choice
+  > 발표하겠다고 한다 (크게 배우지만 준비가 벅차다) | research +8, mental -8, flag presented | n3
+  > 이번에는 참관만 하겠다고 한다 (가볍게 다녀온다) | research +3, mental +5 | n4
+n3 line - | 포스터 앞에서 두 시간 동안 질문을 받았다. 목이 쉬었지만 명함을 여섯 장 받았다. | end
+n4 line - | 남의 발표를 듣다 보니 내 연구에 쓸 아이디어 하나가 떠올랐다.
+
+@scene senior_collab | 공동 연구 제안
+n1 line senior | 내 실험에 네 분석 방법을 붙이면 논문 하나 나올 것 같은데, 같이 해 볼래?
+n2 choice
+  > 같이 하겠다고 한다 | paper +10, senior +5, flag collab | n3
+  > 내 논문에 집중하겠다고 거절한다 | senior -5, mental +3 | n4
+n3 line senior | 좋아. 공저자 순서는 기여한 만큼 정하자. | end
+n4 line senior | 그래, 네 것부터 끝내는 게 맞지.
+
+@scene rival_request | 동기의 부탁
+n1 line rival | 야, 네가 정리한 데이터셋 나도 좀 쓰면 안 되냐. 나 지금 진짜 급해.
+n2 choice
+  > 공유해 준다 (내 시간이 깎인다) | rival +15, paper -5 | n3
+  > 아직 정리가 덜 됐다고 거절한다 | rival -10, mental -3 | n4
+n3 line rival | ...고맙다. 이건 잊지 않을게. | end
+n4 line rival | 그래. 알았다.
+
+@scene rival_friend | 뜻밖의 동맹
+n1 line rival | 솔직히 처음엔 네가 신경 쓰였는데, 이제는 네가 없으면 내가 못 버틸 것 같다.
+n2 line - | 둘이서 주말마다 논문 스터디를 하기로 했다.
+n3 do research +5, mental +5
+
+@scene junior_help | 막내의 보은
+n1 line junior | 선배님, 지난번에 도와주신 거 갚으려고요. 밀린 실험 데이터는 제가 정리해 놨어요!
+n2 do paper +8, mental +5
+n3 line - | 사흘 걸릴 일이 하룻밤 사이에 끝나 있었다.
+
+@scene escape_offer | 바깥에서 온 연락
+n1 line - | 작년에 연구실을 나간 선배에게서 메시지가 왔다.
+n2 line - | "우리 회사에서 사람 뽑는데, 너 생각났어. 교수님 눈치 그만 보고 나와."
+n3 choice
+  > 면접을 보겠다고 답한다 | mental +8, flag escape | n4
+  > 학기는 마치겠다고 답한다 | mental +3 | n5
+n4 line - | 답장을 보내고 나니 이상하게 어깨가 가볍다. | end
+n5 line - | 메시지는 지우지 않고 남겨 두었다.
+
+@scene paper_submit | 투고
+n1 line - | 마지막 문장에 마침표를 찍었다. 초고 완성이다.
+n2 line professor | 읽어 봤네. 고칠 데는 있지만 낼 만하군. 투고하지.
+n3 do professor +10, mental +10, flag submitted
+n4 line - | 제출 버튼을 누르고 한참 동안 화면을 바라보았다.
