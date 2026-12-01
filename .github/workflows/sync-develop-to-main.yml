@@ -1,8 +1,8 @@
 name: Sync develop to main
 
-# 과제 협업용: feature PR이 develop에 머지되면(= develop에 push되면) main을 develop
-# 커밋으로 fast-forward 한다. 모든 작업이 develop을 거치므로 main은 항상 develop의
-# 조상 -> FF로 깔끔히 반영된다. 버전/릴리스 자동화 대신 이 한 파일로 충분.
+# 과제 협업용: feature PR이 develop에 머지되면(= develop에 push되면) develop을 main에
+# merge 한다. 보통은 FF로 끝나고, main이 갈라져도 merge 커밋으로 자동 반영된다.
+# 버전/릴리스 자동화 대신 이 한 파일로 충분.
 on:
   push:
     branches: [develop]
@@ -17,5 +17,10 @@ jobs:
         with:
           fetch-depth: 0        # 전체 이력 필요: shallow면 FF push가 non-FF로 오판돼 거부됨
 
-      - name: Fast-forward main to develop
-        run: git push origin HEAD:main
+      - name: Merge develop into main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout main
+          git merge --no-edit develop
+          git push origin main
