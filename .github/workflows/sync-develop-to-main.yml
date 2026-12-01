@@ -14,6 +14,8 @@ jobs:
       contents: write        # main ref에 push
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # 전체 이력 필요: shallow면 FF push가 non-FF로 오판돼 거부됨
 
       - name: Fast-forward main to develop
         run: git push origin HEAD:main
