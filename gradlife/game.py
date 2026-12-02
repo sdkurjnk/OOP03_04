@@ -6,17 +6,17 @@ from collections import deque
 
 import pygame
 
-from .action import ActionCatalog
-from .condition import DataError
-from .context import GameContext
-from .dialogue import Scene
-from .ending import Ending, EndingJudge
-from .event import EventManager
-from .loader import load_endings, load_events, load_scenes
-from .memento import GameMemento, Phase, SaveManager
-from .display import detect_scale, enable_dpi_awareness
-from .stats import StatType
-from .ui import HEIGHT, WIDTH, Canvas, Fonts, Theme, draw_card, set_asset_dir
+from .io.loader import load_endings, load_events, load_scenes
+from .model.action import ActionCatalog
+from .model.condition import DataError
+from .model.context import GameContext
+from .model.dialogue import Scene
+from .model.ending import Ending, EndingJudge
+from .model.event import EventManager
+from .model.memento import GameMemento, Phase, SaveManager
+from .model.stats import StatType
+from .view.display import detect_scale, enable_dpi_awareness
+from .view.ui import HEIGHT, WIDTH, Canvas, Fonts, Theme, draw_card, set_asset_dir
 
 
 class Game:
@@ -47,7 +47,7 @@ class Game:
         self.new_game()
         self._validate_data()
 
-        from .states import TitleState   # states가 game을 참조하므로 여기서 불러온다
+        from .view.states import TitleState   # states가 game을 참조하므로 여기서 불러온다
         self.state = None
         self._next_state = TitleState()
         self.running = True
@@ -144,7 +144,7 @@ class Game:
 
     def advance(self) -> None:
         """행동이나 씬이 끝난 뒤: 쓰러짐 확인 → 이벤트 확인 → 씬 → 다음 주 순으로 진행한다."""
-        from .states import EndingState, SceneState, WeekPlanningState
+        from .view.states import EndingState, SceneState, WeekPlanningState
 
         stats = self.ctx.stats
         if stats.get(StatType.MENTAL) <= 0 or stats.get(StatType.STAMINA) <= 0:
@@ -181,7 +181,7 @@ class Game:
         )
 
     def _restore(self, memento: GameMemento) -> None:
-        from .states import SceneState, WeekPlanningState
+        from .view.states import SceneState, WeekPlanningState
 
         self.ctx.restore(memento.week, memento.flags)
         self.ctx.stats.restore(memento.stats)

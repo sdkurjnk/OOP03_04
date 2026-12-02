@@ -20,11 +20,10 @@ sys.path.insert(0, ROOT)
 
 import pygame  # noqa: E402
 
-from gradlife.condition import DataError  # noqa: E402
 from gradlife.game import Game  # noqa: E402
-from gradlife.resources import ResourceLocator  # noqa: E402
-from gradlife.stats import StatType  # noqa: E402
-
+from gradlife.io.resources import ResourceLocator  # noqa: E402
+from gradlife.model.condition import DataError  # noqa: E402
+from gradlife.model.stats import StatType  # noqa: E402
 MAX_FRAMES = 3000
 
 

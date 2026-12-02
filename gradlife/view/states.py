@@ -7,17 +7,17 @@ from typing import TYPE_CHECKING
 
 import pygame
 
-from .action import WeekPlan
-from .context import GameContext
-from .dialogue import END, ChoiceView, LineView, Scene
-from .effect import signed
-from .memento import Phase
-from .stats import Stats, StatType
+from ..model.action import WeekPlan
+from ..model.context import GameContext
+from ..model.dialogue import END, ChoiceView, LineView, Scene
+from ..model.effect import signed
+from ..model.memento import Phase
+from ..model.stats import Stats, StatType
 from .ui import (HEIGHT, STAT_COLORS, WIDTH, Button, Theme, draw_avatar, draw_card, draw_chip,
                  draw_gauge, draw_text, wrap)
 
 if TYPE_CHECKING:
-    from .game import Game
+    from ..game import Game
 
 ADVANCE_KEYS = (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER)
 NUMBER_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6,
