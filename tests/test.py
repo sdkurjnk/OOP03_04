@@ -1,0 +1,182 @@
+"""대학원 생존기 동작 테스트.
+
+실행: python tests/test.py
+화면 없이(SDL dummy 드라이버) 실제 게임 루프에 키 입력을 넣어 동작을 확인한다.
+리팩토링 전후로 같은 결과가 나와야 한다.
+"""
+import os
+import random
+import shutil
+import sys
+import tempfile
+import unittest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import pygame  # noqa: E402
+
+from gradlife.condition import DataError  # noqa: E402
+from gradlife.game import Game  # noqa: E402
+from gradlife.stats import StatType  # noqa: E402
+
+MAX_FRAMES = 3000
+
+
+# ── 도우미 ──────────────────────────────────────────────────────
+
+
+def make_game(test: unittest.TestCase, data_dir: str | None = None) -> Game:
+    """테스트용 게임을 만든다. 저장 파일은 테스트가 끝나면 지워지는 임시 폴더에 둔다."""
+    tmp = tempfile.mkdtemp()
+    test.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    return Game(ROOT, data_dir or os.path.join(ROOT, "data"), os.path.join(tmp, "save.json"))
+
+
+def press(game: Game, *keys: int) -> None:
+    """키를 하나씩, 한 프레임에 하나씩 누른다."""
+    for key in keys:
+        game.frame([pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")], 0.0)
+
+
+def state_name(game: Game) -> str:
+    return type(game.state).__name__
+
+
+def stat_values(game: Game) -> dict:
+    return {stat: game.ctx.stats.get(stat) for stat in StatType}
+
+
+def play_until(game: Game, done, plan_keys=(pygame.K_4, pygame.K_4)) -> None:
+    """done(game)이 참이 될 때까지 정해진 방식으로 플레이한다.
+
+    일정은 plan_keys로 채우고, 결과와 대사는 넘기고, 선택지는 항상 첫 번째를 고른다.
+    """
+    for _ in range(MAX_FRAMES):
+        if game.state is not None and done(game):
+            return
+        name = state_name(game)
+        if name == "TitleState":
+            press(game, pygame.K_1)
+        elif name == "WeekPlanningState":
+            press(game, *plan_keys, pygame.K_RETURN)
+        elif name == "WeekRunState":
+            press(game, pygame.K_SPACE)
+        elif name == "SceneState":
+            press(game, pygame.K_1, pygame.K_SPACE)
+        elif name == "EndingState":
+            raise AssertionError("조건을 만족하기 전에 엔딩에 도달했습니다")
+        else:
+            game.frame([], 0.0)
+    raise AssertionError(f"{MAX_FRAMES}프레임 안에 조건을 만족하지 못했습니다")
+
+
+def at_planning(week: int):
+    return lambda game: state_name(game) == "WeekPlanningState" and game.ctx.week == week
+
+
+def at_ending(game: Game) -> bool:
+    return state_name(game) == "EndingState"
+
+
+# ── 테스트 ──────────────────────────────────────────────────────
+
+
+class PlaythroughTest(unittest.TestCase):
+    def test_rest_only_reaches_week_16_ending(self):
+        """휴식만 하면 쓰러지지 않고 16주를 채운 뒤 엔딩에 도달한다."""
+        game = make_game(self)
+        play_until(game, at_ending)
+        self.assertEqual(game.ctx.week, 16)
+        self.assertFalse(game.ctx.has_flag("collapsed"))
+        self.assertEqual(game.decide_ending().id, "escape")
+
+    def test_overwork_collapses_before_week_16(self):
+        """연구만 계속하면 학기 중간에 쓰러져 번아웃 엔딩이 나온다."""
+        game = make_game(self)
+        play_until(game, at_ending, plan_keys=(pygame.K_1, pygame.K_1))
+        self.assertLess(game.ctx.week, 16)
+        self.assertTrue(game.ctx.has_flag("collapsed"))
+        self.assertEqual(game.decide_ending().id, "burnout")
+
+    def test_random_input_does_not_crash(self):
+        """무작위 키 입력과 클릭을 넣어도 예외가 나지 않는다."""
+        keys = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6,
+                pygame.K_SPACE, pygame.K_RETURN, pygame.K_g, pygame.K_u, pygame.K_s,
+                pygame.K_l, pygame.K_r, pygame.K_t, pygame.K_n]
+        for seed in range(2):
+            game = make_game(self)
+            rnd = random.Random(seed)
+            for _ in range(500):
+                events = [pygame.event.Event(pygame.KEYDOWN, key=rnd.choice(keys), mod=0,
+                                             unicode="")]
+                if rnd.random() < 0.2:
+                    pos = (rnd.randrange(1000), rnd.randrange(680))
+                    events.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos))
+                game.frame(events, 0.1)
+
+
+class RewindAndSaveTest(unittest.TestCase):
+    def test_rewind_goes_back_to_previous_checkpoints(self):
+        """2주차 일정 화면에서 되감으면 1주차 선택지로, 한 번 더 되감으면 1주차 일정 화면으로 간다."""
+        game = make_game(self)
+        play_until(game, at_planning(1))
+        initial = stat_values(game)
+        play_until(game, at_planning(2))
+
+        press(game, pygame.K_r)
+        self.assertEqual(state_name(game), "SceneState")
+        self.assertEqual(game.ctx.week, 1)
+
+        press(game, pygame.K_r)
+        self.assertEqual(state_name(game), "WeekPlanningState")
+        self.assertEqual(game.ctx.week, 1)
+        self.assertEqual(stat_values(game), initial)
+
+    def test_save_and_load_restores_week_and_stats(self):
+        """저장한 뒤 한 주를 더 진행하고 불러오면 저장한 시점으로 돌아간다."""
+        game = make_game(self)
+        play_until(game, at_planning(2))
+        saved = stat_values(game)
+        press(game, pygame.K_s)
+
+        play_until(game, at_planning(3))
+        self.assertNotEqual(game.ctx.week, 2)
+
+        press(game, pygame.K_l)
+        self.assertEqual(state_name(game), "WeekPlanningState")
+        self.assertEqual(game.ctx.week, 2)
+        self.assertEqual(stat_values(game), saved)
+
+
+class DataValidationTest(unittest.TestCase):
+    def copy_data(self) -> str:
+        """원본 데이터 폴더를 임시 폴더에 복사해 돌려준다."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        data_dir = os.path.join(tmp, "data")
+        shutil.copytree(os.path.join(ROOT, "data"), data_dir)
+        return data_dir
+
+    def test_event_pointing_to_unknown_scene_is_rejected(self):
+        """없는 씬을 가리키는 이벤트는 게임을 시작할 때 DataError가 난다."""
+        data_dir = self.copy_data()
+        with open(os.path.join(data_dir, "events.txt"), "a", encoding="utf-8") as file:
+            file.write("\nbroken | 10 | once | week == 2 | no_such_scene\n")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+    def test_condition_typo_is_rejected(self):
+        """조건식의 스탯 이름에 오타가 있으면 게임을 시작할 때 DataError가 난다."""
+        data_dir = self.copy_data()
+        with open(os.path.join(data_dir, "events.txt"), "a", encoding="utf-8") as file:
+            file.write("\nbroken | 10 | once | mentall <= 10 | first_meeting\n")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
