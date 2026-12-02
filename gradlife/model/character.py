@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterator
 
 from .action import ActionKind, ActionResult
 from .stats import BoundedValue, ChangeObserver, Observable, StatType
@@ -108,6 +108,7 @@ class Character(Observable, ChangeObserver, ABC):
     MIN_AFFECTION = 0
     MAX_AFFECTION = 100
     role: str = ""
+    color: tuple[int, int, int] = (176, 184, 193)   # 그림이 없을 때 아바타 색
 
     def __init__(self, char_id: str, name: str, affection: int,
                  strategy: ReactionStrategy) -> None:
@@ -146,6 +147,7 @@ class Character(Observable, ChangeObserver, ABC):
 
 class Professor(Character):
     role = "지도교수"
+    color = (74, 85, 162)
     DEADLINE_WEEKS = (7, 8, 15, 16)
 
     def __init__(self) -> None:
@@ -169,6 +171,7 @@ class Professor(Character):
 
 class Senior(Character):
     role = "친절한 선배"
+    color = (34, 170, 130)
 
     def __init__(self) -> None:
         super().__init__("senior", "윤 선배", 40, SocialReaction())
@@ -183,6 +186,7 @@ class Senior(Character):
 
 class Rival(Character):
     role = "경쟁 동기"
+    color = (235, 120, 60)
 
     def __init__(self) -> None:
         super().__init__("rival", "동기 태민", 30, CompetitiveReaction())
@@ -195,6 +199,7 @@ class Rival(Character):
 
 class Junior(Character):
     role = "연구실 막내"
+    color = (240, 170, 30)
 
     def __init__(self) -> None:
         super().__init__("junior", "막내 하람", 40, CaringReaction())
@@ -205,5 +210,20 @@ class Junior(Character):
         return "선배님 바쁘시죠..."
 
 
-def create_cast() -> list[Character]:
-    return [Professor(), Senior(), Rival(), Junior()]
+class CharacterRegistry:
+    """[Factory] 연구실 인물 목록. 인물을 만들어 등록하고 id로 찾는다.
+
+    새 인물은 Character 서브클래스를 만들고 CAST에 한 줄만 추가하면 된다.
+    """
+
+    CAST: tuple[type[Character], ...] = (Professor, Senior, Rival, Junior)
+
+    def __init__(self) -> None:
+        self._characters = {character.id: character for character in (cls() for cls in self.CAST)}
+
+    def __iter__(self) -> Iterator[Character]:
+        return iter(self._characters.values())
+
+    def find(self, char_id: str) -> Character | None:
+        return self._characters.get(char_id)
+    

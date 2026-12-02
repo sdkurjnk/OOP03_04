@@ -3,12 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .character import Character, create_cast
+from .character import Character, CharacterRegistry
 from .stats import ChangeObserver, Observable, Stats, StatType
-
-class Player:
-    def __init__(self) -> None:
-        self.stats = Stats()
 
 
 @dataclass(frozen=True)
@@ -21,9 +17,9 @@ class ContextState:
 
 
 class GameContext(Observable):
-    """플레이어, 인물, 주차, 플래그를 한데 묶는다.
+    """내 스탯, 인물, 주차, 플래그를 한데 묶는다.
 
-    플레이어만 넘기면 호감도나 주차를 볼 수 없으므로, 조건과 효과는
+    스탯만 넘기면 호감도나 주차를 볼 수 없으므로, 조건과 효과는
     항상 이 객체를 받는다.
     """
 
@@ -31,23 +27,16 @@ class GameContext(Observable):
 
     def __init__(self) -> None:
         super().__init__()
-        self.player = Player()
-        self.characters: list[Character] = create_cast()
+        self.stats = Stats()
+        self.characters = CharacterRegistry()        
         self._week = 1
         self._flags: set[str] = set()
         for character in self.characters:
             # 인물은 주차와 플래그 변화만 구독한다(교수는 마감 주간에 태도가 바뀐다).
             Observable.add_observer(self, character)
 
-    @property
-    def stats(self) -> Stats:
-        return self.player.stats
-
     def find_character(self, char_id: str) -> Character | None:
-        for character in self.characters:
-            if character.id == char_id:
-                return character
-        return None
+        return self.characters.find(char_id)
 
     @property
     def week(self) -> int:

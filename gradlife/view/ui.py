@@ -26,15 +26,6 @@ class Theme:
     MINUS = (240, 68, 82)
     WARN = (255, 148, 43)
 
-
-AVATAR_COLORS = {
-    "professor": (74, 85, 162),
-    "senior": (34, 170, 130),
-    "rival": (235, 120, 60),
-    "junior": (240, 170, 30),
-    "me": Theme.ACCENT,
-}
-
 STAT_COLORS = {
     "research": (49, 130, 246),
     "mental": (140, 100, 235),
@@ -285,19 +276,18 @@ class Portraits:
         return result
 
     def draw(self, surface: Canvas, fonts: Fonts, center, radius: int, char_id: str,
-             name: str) -> None:
-        """인물 그림이 있으면 그림을, 없으면 색 원에 이름 한 글자를 그린다."""
+             name: str, color) -> None:
+        """인물 그림이 있으면 그림을, 없으면 color 원에 이름 한 글자를 그린다."""
         portrait = self.get(char_id, surface.px(radius))
         if portrait is not None:
             surface.blit(portrait, center, "center")
             return
-        color = AVATAR_COLORS.get(char_id, Theme.FAINT)
         surface.circle(color, center, radius)
         initial = name.split()[-1][0] if name else "?"
         font = fonts.get(max(12, int(radius * 0.95)), bold=True)
         image = font.render(initial, True, (255, 255, 255))
         surface.blit(image, center, "center")
-
+        
 def draw_chip(surface: Canvas, font: ScaledFont, text: str, pos,
               fg=Theme.ACCENT, bg=Theme.ACCENT_SOFT) -> pygame.Rect:
     width, height = font.size(text)

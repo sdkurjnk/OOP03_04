@@ -13,8 +13,8 @@ from ..model.effect import signed
 from ..model.memento import Phase
 from ..model.stats import Stats, StatType
 from ..model.turn import ActionReport, WeekReport
-from .ui import (AVATAR_COLORS, HEIGHT, STAT_COLORS, WIDTH, Button, Theme, draw_card, draw_chip,
-                 draw_gauge, draw_text, wrap)
+from .ui import (HEIGHT, STAT_COLORS, WIDTH, Button, Theme, draw_card, draw_chip, draw_gauge,
+                 draw_text, wrap)
 
 if TYPE_CHECKING:
     from ..game import Game
@@ -76,6 +76,14 @@ class GameState(ABC):
 
 def color_for_delta(delta: int):
     return Theme.PLUS if delta > 0 else Theme.MINUS
+
+
+def person_color(game: "Game", char_id: str, default=Theme.FAINT):
+    """아바타와 이름표 색. '나'는 강조색, 인물은 인물마다 정해진 색."""
+    if char_id == "me":
+        return Theme.ACCENT
+    character = game.ctx.find_character(char_id)
+    return character.color if character else default
 
 
 # ── 타이틀 ───────────────────────────────────────────────────────
@@ -258,7 +266,7 @@ class WeekPlanningState(GameState):
         draw_text(surface, fonts.get(20, bold=True), "연구실 사람들", Theme.TEXT, (44, 358))
         y = 400
         for character in game.ctx.characters:
-            game.portraits.draw(surface, fonts, (64, y + 22), 20, character.id, character.name)
+            game.portraits.draw(surface, fonts, (64, y + 22), 20, character.id, character.name, character.color)
             draw_text(surface, fonts.get(16, bold=True), character.name, Theme.TEXT, (96, y))
             name_width = fonts.get(16, bold=True).size(character.name)[0]
             draw_text(surface, fonts.get(13), character.role, Theme.SUB,
@@ -333,7 +341,7 @@ class WeekRunState(GameState):
             draw_text(surface, fonts.get(15), "아무도 신경 쓰지 않았다.", Theme.FAINT, (x, y))
         for reaction in entry.reactions:
             game.portraits.draw(surface, fonts, (x + 16, y + 20), 16, reaction.character_id,
-                                reaction.name)            
+                                reaction.name, person_color(game, reaction.character_id))            
             draw_text(surface, fonts.get(15, bold=True), reaction.name, Theme.TEXT, (x + 42, y))
             draw_text(surface, fonts.get(15, bold=True), f"호감도 {signed(reaction.delta)}",
                       color_for_delta(reaction.delta), (right, y), align="right")
@@ -444,7 +452,7 @@ class SceneState(GameState):
         y = box.y + 22
         if self._line.speaker:
             draw_chip(surface, fonts.get(15, bold=True), self._line.speaker, (box.x + 28, y),
-                      (255, 255, 255), self._avatar_color())
+                      (255, 255, 255), person_color(game, self._line.speaker_id, Theme.SUB))
             y += 40
         text = self._line.text[:int(self._shown)]
         color = Theme.ACCENT if self._is_notice else Theme.TEXT
@@ -455,15 +463,12 @@ class SceneState(GameState):
                       (box.right - 24, box.bottom - 30), align="right")
         self.draw_buttons(game, surface)
 
-    def _avatar_color(self):
-        return AVATAR_COLORS.get(self._line.speaker_id, Theme.SUB)
-
     def _draw_speaker(self, game, surface, stage):
         fonts = game.fonts
         character = game.ctx.find_character(self._line.speaker_id)
         center = (stage.centerx, stage.y + 140)
         surface.circle(Theme.BG, center, 92)
-        game.portraits.draw(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker)
+        game.portraits.draw(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker, person_color(game, self._line.speaker_id))
         draw_text(surface, fonts.get(20, bold=True), self._line.speaker, Theme.TEXT,
                   (stage.centerx, stage.y + 244), align="center")
         if character:
@@ -518,7 +523,7 @@ class EndingState(GameState):
         for i, character in enumerate(ctx.characters):
             row = y + i * 36
             game.portraits.draw(surface, fonts, (mid + 12, row + 12), 12, character.id,
-                                character.name)            
+                                character.name, character.color)            
             draw_text(surface, fonts.get(15), character.name, Theme.SUB, (mid + 34, row))
             draw_text(surface, fonts.get(15, bold=True), str(character.affection), Theme.TEXT,
                       (card.right - 40, row), align="right")

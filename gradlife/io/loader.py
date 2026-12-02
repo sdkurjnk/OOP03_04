@@ -5,15 +5,17 @@
 from __future__ import annotations
 
 import os
+from abc import ABC, abstractmethod
 from typing import Callable
 
-from ..model.condition import DataError, parse_condition
-from ..model.dialogue import AUTO, END, Choice, ChoiceNode, ConditionNode, EffectNode, LineNode, Scene
+from ..model.condition import parse_condition
+from ..model.dialogue import (AUTO, END, Choice, ChoiceNode, ConditionNode, DialogueNode,
+                              EffectNode, LineNode, Scene)
 from ..model.effect import parse_effects
 from ..model.ending import Ending, EndingJudge
+from ..model.errors import DataError
 from ..model.event import EventManager, GameEvent
 from ..model.turn import TurnManager
-
 
 def _for_each_line(path: str, handle: Callable[[str], None],
                    finish: Callable[[], None] = lambda: None) -> None:
@@ -49,70 +51,131 @@ def _link(text: str) -> str:
     return END if text == "end" else text
 
 
-def load_scenes(path: str) -> dict[str, Scene]:
-    scenes: dict[str, Scene] = {}
-    current: Scene | None = None
-    open_choice: ChoiceNode | None = None   # '>' 줄이 붙을 선택지 노드
+# ── 씬 파일 ─────────────────────────────────────────────────────
 
-    def close_scene() -> None:
-        nonlocal current, open_choice
-        if current is None:
+
+class NodeParser(ABC):
+    """[Factory] 노드 종류 하나("id 종류 ..." 줄)를 읽어 노드 객체를 만든다.
+
+    새 노드 종류는 NodeParser 서브클래스를 만들고 NODE_PARSERS에 등록하면 된다.
+    """
+
+    kind = ""
+
+    @abstractmethod
+    def parse(self, node_id: str, parts: list[str]) -> DialogueNode:
+        """parts: 종류 뒤의 내용을 '|'로 나눈 칸들."""
+
+
+class LineParser(NodeParser):
+    kind = "line"
+
+    def parse(self, node_id, parts):
+        if len(parts) < 2 or not parts[1]:
+            raise DataError("line 형식: id line 화자 | 대사 [| 다음]")
+        return LineNode(node_id, parts[0], parts[1].replace("\\n", "\n"), _link(_field(parts, 2)))
+
+
+class ChoiceParser(NodeParser):
+    kind = "choice"
+
+    def parse(self, node_id, parts):
+        return ChoiceNode(node_id)   # 선택지는 아래 '>' 줄에서 하나씩 붙는다
+
+
+class IfParser(NodeParser):
+    kind = "if"
+
+    def parse(self, node_id, parts):
+        if len(parts) < 3:
+            raise DataError("if 형식: id if 조건 | 참 | 거짓")
+        return ConditionNode(node_id, parse_condition(parts[0]), _link(parts[1]), _link(parts[2]))
+
+
+class DoParser(NodeParser):
+    kind = "do"
+
+    def parse(self, node_id, parts):
+        return EffectNode(node_id, parse_effects(parts[0]), _link(_field(parts, 1)))
+
+
+NODE_PARSERS: dict[str, NodeParser] = {
+    parser.kind: parser for parser in (LineParser(), ChoiceParser(), IfParser(), DoParser())
+}
+
+
+class SceneBuilder:
+    """씬 파일을 위에서부터 읽는 동안 씬과 노드를 모은다."""
+
+    def __init__(self) -> None:
+        self.scenes: dict[str, Scene] = {}
+        self._current: Scene | None = None
+        self._open_choice: ChoiceNode | None = None   # '>' 줄이 붙을 선택지 노드
+
+    def start_scene(self, scene_id: str, title: str) -> None:
+        self.finish_scene()
+        if not scene_id:
+            raise DataError("씬 id가 없습니다")
+        self._current = Scene(scene_id, title or scene_id)
+
+    def require_scene(self) -> Scene:
+        if self._current is None:
+            raise DataError("@scene 선언 전에 노드가 나왔습니다")
+        return self._current
+
+    def add_node(self, node: DialogueNode) -> None:
+        self.require_scene().add(node)
+        self._open_choice = node if isinstance(node, ChoiceNode) else None
+
+    def add_choice(self, choice: Choice) -> None:
+        if self._open_choice is None:
+            raise DataError("choice 노드 없이 선택지(>)가 나왔습니다")
+        self._open_choice.add(choice)
+
+    def finish_scene(self) -> None:
+        scene = self._current
+        if scene is None:
             return
-        current.finalize()
-        if current.id in scenes:
-            raise DataError(f"씬 id 중복: {current.id}")
-        scenes[current.id] = current
-        current, open_choice = None, None
+        scene.finalize()
+        if scene.id in self.scenes:
+            raise DataError(f"씬 id 중복: {scene.id}")
+        self.scenes[scene.id] = scene
+        self._current, self._open_choice = None, None
+
+
+def load_scenes(path: str) -> dict[str, Scene]:
+    builder = SceneBuilder()
 
     def handle(line: str) -> None:
-        nonlocal current, open_choice
         if line.startswith("@scene"):
-            close_scene()
             parts = _fields(line[len("@scene"):])
-            if not parts[0]:
-                raise DataError("씬 id가 없습니다")
-            current = Scene(parts[0], _field(parts, 1) or parts[0])
+            builder.start_scene(parts[0], _field(parts, 1))
             return
-        if current is None:
-            raise DataError("@scene 선언 전에 노드가 나왔습니다")
+        builder.require_scene()
 
         if line.startswith(">"):
-            if open_choice is None:
-                raise DataError("choice 노드 없이 선택지(>)가 나왔습니다")
             parts = _fields(line[1:])
             if not parts[0]:
                 raise DataError("선택지 문구가 없습니다")
-            open_choice.add(Choice(parts[0], parse_effects(_field(parts, 1)),
-                                   _link(_field(parts, 2))))
+            builder.add_choice(Choice(parts[0], parse_effects(_field(parts, 1)),
+                                      _link(_field(parts, 2))))
             return
 
         words = line.split(None, 2)
         if len(words) < 2:
             raise DataError("노드 형식: id 종류 ...")
         node_id, kind = words[0], words[1]
-        parts = _fields(words[2] if len(words) > 2 else "")
-        open_choice = None
-
-        if kind == "line":
-            if len(parts) < 2 or not parts[1]:
-                raise DataError("line 형식: id line 화자 | 대사 [| 다음]")
-            current.add(LineNode(node_id, parts[0], parts[1].replace("\\n", "\n"),
-                                 _link(_field(parts, 2))))
-        elif kind == "choice":
-            open_choice = ChoiceNode(node_id)
-            current.add(open_choice)
-        elif kind == "if":
-            if len(parts) < 3:
-                raise DataError("if 형식: id if 조건 | 참 | 거짓")
-            current.add(ConditionNode(node_id, parse_condition(parts[0]),
-                                      _link(parts[1]), _link(parts[2])))
-        elif kind == "do":
-            current.add(EffectNode(node_id, parse_effects(parts[0]), _link(_field(parts, 1))))
-        else:
+        parser = NODE_PARSERS.get(kind)
+        if parser is None:
             raise DataError(f"알 수 없는 노드 종류: {kind}")
+        builder.add_node(parser.parse(node_id, _fields(words[2] if len(words) > 2 else "")))
 
-    _for_each_line(path, handle, close_scene)
-    return scenes
+    _for_each_line(path, handle, builder.finish_scene)
+    return builder.scenes
+
+
+# ── 이벤트, 엔딩 파일 ────────────────────────────────────────────
+
 
 
 def load_events(path: str, events: EventManager) -> None:
