@@ -1,13 +1,23 @@
 """조건, 효과, 행동, 대화 노드가 공통으로 보는 게임 세계."""
 from __future__ import annotations
 
-from .character import Character, create_cast
-from .stats import ChangeObserver, Observable, Stats
+from dataclasses import dataclass
 
+from .character import Character, create_cast
+from .stats import ChangeObserver, Observable, Stats, StatType
 
 class Player:
     def __init__(self) -> None:
         self.stats = Stats()
+
+
+@dataclass(frozen=True)
+class ContextState:
+    """[Memento] GameContext의 값만 담은 스냅샷. 관찰자 목록은 담지 않는다."""
+    week: int
+    stats: dict[StatType, int]
+    affection: dict[str, int]   # 인물 id → 호감도
+    flags: frozenset[str]
 
 
 class GameContext(Observable):
@@ -68,11 +78,23 @@ class GameContext(Observable):
     def flags(self) -> frozenset[str]:
         return frozenset(self._flags)
 
-    def restore(self, week: int, flags: frozenset[str]) -> None:
-        """메멘토 복원용. 주차는 다시 알려서 주차에 따른 태도(교수의 전략)도 맞춘다."""
-        self._week = week
-        self._flags = set(flags)
-        self._notify(lambda observer: observer.on_week_changed(week))
+    def save_state(self) -> ContextState:
+        return ContextState(
+            week=self._week,
+            stats=self.stats.snapshot(),
+            affection={character.id: character.affection for character in self.characters},
+            flags=frozenset(self._flags),
+        )
+
+    def restore_state(self, state: ContextState) -> None:
+        """값은 알리지 않고 되돌린다. 주차만 다시 알려서 주차에 따른 태도(교수의 전략)를 맞춘다."""
+        self._week = state.week
+        self._flags = set(state.flags)
+        self.stats.restore(state.stats)
+        for character in self.characters:
+            if character.id in state.affection:
+                character.restore_affection(state.affection[character.id])
+        self._notify(lambda observer: observer.on_week_changed(state.week))
 
     def add_observer(self, observer: ChangeObserver) -> None:
         """스탯, 모든 인물, 주차, 플래그 변화를 한 번에 구독한다."""

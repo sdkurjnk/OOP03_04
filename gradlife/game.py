@@ -1,15 +1,16 @@
-"""게임 전체를 묶는 관리자. State 패턴의 컨텍스트이자 Memento 패턴의 Originator.
+"""게임 전체를 묶는 관리자. State 패턴의 컨텍스트.
 
-진행 규칙은 TurnManager(model)가 정하고, Game은 그 결과에 맞는 화면(view)으로 바꾼다.
+진행 규칙과 메멘토는 TurnManager(model)가 맡고, Game은 그 결과에 맞는 화면(view)으로 바꾼다.
 """
 from __future__ import annotations
 
 import pygame
 
 from .io.loader import GameLoader
+from .io.save_file import SaveFile
 from .model.action import ActionCatalog
 from .model.context import GameContext
-from .model.memento import GameMemento, Phase, SaveManager
+from .model.memento import CheckpointHistory, GameMemento, Phase
 from .model.turn import NextStep
 from .view.display import detect_scale, enable_dpi_awareness
 from .view.states import EndingState, SceneState, TitleState, WeekPlanningState
@@ -32,8 +33,8 @@ class Game:
 
         self.actions = ActionCatalog()
         self.turns = GameLoader(data_dir).load()
-        self._saves = SaveManager()
-        self._save_path = save_path
+        self._history = CheckpointHistory()
+        self._save_file = SaveFile(save_path)
 
         self.state = None
         self._next_state = TitleState()
@@ -47,7 +48,7 @@ class Game:
 
     def new_game(self) -> None:
         self.turns.reset()
-        self._saves.clear()
+        self._history.clear()
 
     # ── 메인 루프 ──
 
@@ -112,60 +113,40 @@ class Game:
         else:
             self.change_state(WeekPlanningState())
 
-    # ── Memento: 만들기와 복원은 Game만 한다 ──
-
-    def _create_memento(self, phase: Phase, scene_id: str = "", node_id: str = "") -> GameMemento:
-        return GameMemento(
-            week=self.ctx.week,
-            stats=self.ctx.stats.snapshot(),
-            affection={c.id: c.affection for c in self.ctx.characters},
-            flags=self.ctx.flags,
-            fired_events=self.turns.events.fired,
-            phase=phase,
-            scene_id=scene_id,
-            node_id=node_id,
-            pending_scenes=self.turns.pending_scenes,
-        )
-
-    def _restore(self, memento: GameMemento) -> None:
-        self.ctx.restore(memento.week, memento.flags)
-        self.ctx.stats.restore(memento.stats)
-        for character in self.ctx.characters:
-            if character.id in memento.affection:
-                character.restore_affection(memento.affection[character.id])
-        self.turns.events.restore_fired(memento.fired_events)
-        self.turns.restore_pending_scenes(memento.pending_scenes)
-
-        scene = self.turns.scenes.get(memento.scene_id)
-        if memento.phase is Phase.SCENE and scene and scene.node(memento.node_id):
-            self.change_state(SceneState(scene, memento.node_id))
-        else:
-            self.change_state(WeekPlanningState())
+    # ── 되감기와 저장 ──
 
     def checkpoint(self, phase: Phase, scene_id: str = "", node_id: str = "") -> None:
         """되감기 지점을 남긴다."""
-        self._saves.push_checkpoint(self._create_memento(phase, scene_id, node_id))
+        self._history.push(self.turns.create_memento(phase, scene_id, node_id))
 
     def rewind(self, skip_current: int) -> bool:
         """직전 선택 지점으로 돌아간다.
 
         skip_current: 지금 화면이 남긴 체크포인트를 건너뛰고 그 이전으로 갈 때 1.
         """
-        if self._saves.checkpoint_count <= skip_current:
+        memento = self._history.rewind(skip_current)
+        if memento is None:
             return False
-        for _ in range(skip_current):
-            self._saves.pop_checkpoint()
         # 꺼낸 지점으로 돌아가면 그 화면이 체크포인트를 다시 남긴다.
-        self._restore(self._saves.pop_checkpoint())
+        self._resume(memento)
         return True
 
     def save_to_file(self) -> bool:
-        return self._saves.save_to_file(self._create_memento(Phase.PLANNING), self._save_path)
+        return self._save_file.save(self.turns.create_memento(Phase.PLANNING))
 
     def load_from_file(self) -> bool:
-        memento = self._saves.load_from_file(self._save_path)
-        if memento is None or not 1 <= memento.week <= GameContext.TOTAL_WEEKS:
+        memento = self._save_file.load()
+        if memento is None:
             return False
         self.new_game()
-        self._restore(memento)
+        self._resume(memento)
         return True
+
+    def _resume(self, memento: GameMemento) -> None:
+        """메멘토 시점으로 되돌리고, 그때 보던 화면으로 바꾼다."""
+        self.turns.restore(memento)
+        scene = self.turns.scenes.get(memento.scene_id)
+        if memento.phase is Phase.SCENE and scene and scene.node(memento.node_id):
+            self.change_state(SceneState(scene, memento.node_id))
+        else:
+            self.change_state(WeekPlanningState())

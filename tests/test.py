@@ -23,10 +23,12 @@ import pygame  # noqa: E402
 from gradlife.game import Game  # noqa: E402
 from gradlife.io.loader import GameLoader  # noqa: E402
 from gradlife.io.resources import ResourceLocator  # noqa: E402
+from gradlife.io.save_file import SaveFile  # noqa: E402
 from gradlife.model.action import RestAction, WeekPlan  # noqa: E402
 from gradlife.model.condition import DataError  # noqa: E402
 from gradlife.model.context import GameContext  # noqa: E402
 from gradlife.model.dialogue import ChoiceView, SceneRunner  # noqa: E402
+from gradlife.model.memento import CheckpointHistory, Phase  # noqa: E402
 from gradlife.model.stats import ChangeObserver, StatType  # noqa: E402
 from gradlife.model.turn import NextStep, TurnManager  # noqa: E402
 
@@ -200,9 +202,10 @@ class ObserverTest(unittest.TestCase):
         """교수는 주차 변화를 구독해서 마감 주간에 태도를 바꾸고, 되감으면 원래대로 돌아온다."""
         ctx = GameContext()
         professor = ctx.find_character("professor")
+        before = ctx.save_state()
         ctx.set_week(7)
         self.assertEqual(professor.strategy.label, "마감 예민")
-        ctx.restore(3, frozenset())
+        ctx.restore_state(before)
         self.assertEqual(professor.strategy.label, "평소")
 
     def test_values_stay_in_range(self):
@@ -221,6 +224,41 @@ class ObserverTest(unittest.TestCase):
         professor = ctx.find_character("professor")
         professor.change_affection(-1000)
         self.assertEqual(professor.affection, professor.MIN_AFFECTION)
+
+
+class MementoTest(unittest.TestCase):
+    def make_turns(self) -> TurnManager:
+        return GameLoader(os.path.join(ROOT, "data")).load()
+
+    def test_save_file_round_trip(self):
+        """저장한 메멘토를 다시 읽으면 같은 내용이 나오고, 손상된 파일은 None이다."""
+        turns = self.make_turns()
+        turns.ctx.set_week(5)
+        turns.ctx.stats.change(StatType.PAPER, 12)
+        turns.ctx.set_flag("met_professor")
+        memento = turns.create_memento(Phase.PLANNING)
+
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        save_file = SaveFile(os.path.join(tmp, "save.json"))
+        self.assertTrue(save_file.save(memento))
+        self.assertEqual(save_file.load(), memento)
+
+        with open(save_file.path, "w", encoding="utf-8") as file:
+            file.write("{ broken")
+        self.assertIsNone(save_file.load())
+
+    def test_history_keeps_only_recent_checkpoints(self):
+        """체크포인트가 가득 차면 오래된 것부터 버린다."""
+        turns = self.make_turns()
+        history = CheckpointHistory()
+        for week in range(1, CheckpointHistory.MAX_CHECKPOINTS + 11):
+            turns.ctx.set_week(week)
+            history.push(turns.create_memento(Phase.PLANNING))
+        count = 0
+        while history.rewind(0) is not None:
+            count += 1
+        self.assertEqual(count, CheckpointHistory.MAX_CHECKPOINTS)
 
 
 class DataValidationTest(unittest.TestCase):
