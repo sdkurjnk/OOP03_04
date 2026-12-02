@@ -27,7 +27,7 @@ from gradlife.io.save_file import SaveFile  # noqa: E402
 from gradlife.model.action import RestAction, WeekPlan  # noqa: E402
 from gradlife.model.condition import DataError  # noqa: E402
 from gradlife.model.context import GameContext  # noqa: E402
-from gradlife.model.dialogue import ChoiceView, SceneRunner  # noqa: E402
+from gradlife.model.dialogue import Choice, ChoiceOption, ChoiceView, SceneRunner  # noqa: E402
 from gradlife.model.memento import CheckpointHistory, Phase  # noqa: E402
 from gradlife.model.stats import ChangeObserver, StatType  # noqa: E402
 from gradlife.model.turn import NextStep, TurnManager  # noqa: E402
@@ -224,6 +224,27 @@ class ObserverTest(unittest.TestCase):
         professor = ctx.find_character("professor")
         professor.change_affection(-1000)
         self.assertEqual(professor.affection, professor.MIN_AFFECTION)
+
+
+class RulesTest(unittest.TestCase):
+    def test_choice_text_is_split_into_label_and_cost(self):
+        """선택지 문구 끝 괄호는 대가로 나뉜다."""
+        self.assertEqual(Choice("혼자 밤을 새운다 (몸이 축난다)", None, "").option(),
+                         ChoiceOption("혼자 밤을 새운다", "몸이 축난다"))
+        self.assertEqual(Choice("그냥 간다", None, "").option(), ChoiceOption("그냥 간다"))
+
+    def test_low_and_collapsed_use_the_same_vital_stats(self):
+        """멘탈과 체력만 위험 표시와 쓰러짐 판정에 쓰인다."""
+        ctx = GameContext()
+        stats = ctx.stats
+        stats.change(StatType.PAPER, -1000)
+        self.assertFalse(stats.is_low(StatType.PAPER))
+        self.assertFalse(stats.collapsed)
+        stats.change(StatType.STAMINA, -(stats.get(StatType.STAMINA) - stats.LOW))
+        self.assertTrue(stats.is_low(StatType.STAMINA))
+        self.assertFalse(stats.collapsed)
+        stats.change(StatType.STAMINA, -1000)
+        self.assertTrue(stats.collapsed)
 
 
 class MementoTest(unittest.TestCase):

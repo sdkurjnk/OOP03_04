@@ -87,8 +87,7 @@ class TurnManager:
 
     def advance(self) -> NextStep:
         """행동이나 씬이 끝난 뒤: 쓰러짐 확인 → 이벤트 확인 → 씬 → 다음 주 순으로 정한다."""
-        stats = self.ctx.stats
-        if stats.get(StatType.MENTAL) <= 0 or stats.get(StatType.STAMINA) <= 0:
+        if self.ctx.stats.collapsed:
             self.ctx.set_flag("collapsed")
             self._pending_scenes.clear()
             return NextStep.SHOW_ENDING

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 class ReactionStrategy(ABC):
     label: str = ""
+    is_alert = False   # 화면에 경고색으로 보여 줄 태도인가
 
     @abstractmethod
     def calc_delta(self, result: ActionResult, ctx: "GameContext") -> int:
@@ -40,6 +41,7 @@ class DeadlineReaction(ReactionStrategy):
     """마감 주간의 교수. 같은 행동에도 훨씬 날카롭게 반응한다."""
 
     label = "마감 예민"
+    is_alert = True
 
     def calc_delta(self, result, ctx):
         if result.kind is ActionKind.WORK:

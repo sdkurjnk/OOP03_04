@@ -14,7 +14,7 @@ from .model.memento import CheckpointHistory, GameMemento, Phase
 from .model.turn import NextStep
 from .view.display import detect_scale, enable_dpi_awareness
 from .view.states import EndingState, SceneState, TitleState, WeekPlanningState
-from .view.ui import HEIGHT, WIDTH, Canvas, Fonts, Theme, draw_card, set_asset_dir
+from .view.ui import HEIGHT, WIDTH, Canvas, Fonts, Portraits, Theme, draw_card
 
 
 class Game:
@@ -29,7 +29,7 @@ class Game:
         screen = pygame.display.set_mode((round(WIDTH * scale), round(HEIGHT * scale)))
         self.canvas = Canvas(screen, scale)
         self.fonts = Fonts(base_dir, scale)
-        set_asset_dir(base_dir)
+        self.portraits = Portraits(base_dir)
 
         self.actions = ActionCatalog()
         self.turns = GameLoader(data_dir).load()

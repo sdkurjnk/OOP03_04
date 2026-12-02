@@ -98,6 +98,8 @@ class Stats(Observable):
 
     MIN = 0
     MAX = 100
+    LOW = 25 # 이 값 이하면 위험 표시
+    VITAL = (StatType.MENTAL, StatType.STAMINA)   # 0이 되면 쓰러지는 스탯
     INITIAL = {
         StatType.RESEARCH: 20,
         StatType.MENTAL: 70,
@@ -112,6 +114,15 @@ class Stats(Observable):
 
     def get(self, stat: StatType) -> int:
         return self._values[stat].value
+
+    def is_low(self, stat: StatType) -> bool:
+        """쓰러질 수 있는 스탯이 위험 수준인가."""
+        return stat in self.VITAL and self.get(stat) <= self.LOW
+
+    @property
+    def collapsed(self) -> bool:
+        """쓰러질 수 있는 스탯 중 하나라도 바닥났는가."""
+        return any(self.get(stat) <= self.MIN for stat in self.VITAL)
 
     def change(self, stat: StatType, amount: int) -> None:
         """범위를 맞춘 뒤, 실제로 바뀌었을 때만 관찰자에게 통지한다."""
