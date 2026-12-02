@@ -1,21 +1,18 @@
-"""게임 전체를 묶는 관리자. State 패턴의 컨텍스트이자 Memento 패턴의 Originator."""
-from __future__ import annotations
+"""게임 전체를 묶는 관리자. State 패턴의 컨텍스트이자 Memento 패턴의 Originator.
 
-import os
-from collections import deque
+진행 규칙은 TurnManager(model)가 정하고, Game은 그 결과에 맞는 화면(view)으로 바꾼다.
+"""
+from __future__ import annotations
 
 import pygame
 
-from .io.loader import load_endings, load_events, load_scenes
+from .io.loader import GameLoader
 from .model.action import ActionCatalog
-from .model.condition import DataError
 from .model.context import GameContext
-from .model.dialogue import Scene
-from .model.ending import Ending, EndingJudge
-from .model.event import EventManager
 from .model.memento import GameMemento, Phase, SaveManager
-from .model.stats import StatType
+from .model.turn import NextStep
 from .view.display import detect_scale, enable_dpi_awareness
+from .view.states import EndingState, SceneState, TitleState, WeekPlanningState
 from .view.ui import HEIGHT, WIDTH, Canvas, Fonts, Theme, draw_card, set_asset_dir
 
 
@@ -34,58 +31,23 @@ class Game:
         set_asset_dir(base_dir)
 
         self.actions = ActionCatalog()
-        self._scenes: dict[str, Scene] = load_scenes(os.path.join(data_dir, "scenes.txt"))
-        self._events = EventManager()
-        load_events(os.path.join(data_dir, "events.txt"), self._events)
-        self._endings = EndingJudge()
-        load_endings(os.path.join(data_dir, "endings.txt"), self._endings)
+        self.turns = GameLoader(data_dir).load()
         self._saves = SaveManager()
         self._save_path = save_path
 
-        self.ctx = GameContext()
-        self._pending_scenes: deque[str] = deque()
-        self.new_game()
-        self._validate_data()
-
-        from .view.states import TitleState   # states가 game을 참조하므로 여기서 불러온다
         self.state = None
         self._next_state = TitleState()
         self.running = True
         self._toast = ""
         self._toast_left = 0.0
 
-    # ── 준비 ──
-
-    def _validate_data(self) -> None:
-        """데이터 파일의 오타(없는 씬, 없는 인물 이름)를 게임 도중이 아니라 시작할 때 잡는다.
-
-        각 객체가 자기 내용을 검사한다(validate). 조건을 계산해 보는 방식과 달리
-        and/or 뒤쪽처럼 계산되지 않는 부분의 오타도 잡는다.
-        """
-        for scene in self._scenes.values():
-            scene.validate(self.ctx)
-        for event in self._events.events:
-            if event.scene_id not in self._scenes:
-                raise DataError(f"이벤트 '{event.id}'가 없는 씬 '{event.scene_id}'를 가리킵니다")
-            try:
-                event.validate(self.ctx)
-            except DataError as error:
-                raise DataError(f"이벤트 '{event.id}': {error}") from None
-        if not self._endings.endings:
-            raise DataError("엔딩이 하나도 없습니다")
-        for ending in self._endings.endings:
-            try:
-                ending.condition.validate(self.ctx)
-            except DataError as error:
-                raise DataError(f"엔딩 '{ending.id}': {error}") from None
-        self._endings.decide(self.ctx)
+    @property
+    def ctx(self) -> GameContext:
+        return self.turns.ctx
 
     def new_game(self) -> None:
-        self.ctx = GameContext()
-        self.ctx.add_observer(self._events)
-        self._events.reset()
+        self.turns.reset()
         self._saves.clear()
-        self._pending_scenes.clear()
 
     # ── 메인 루프 ──
 
@@ -139,30 +101,15 @@ class Game:
 
     # ── 진행 ──
 
-    def decide_ending(self) -> Ending:
-        return self._endings.decide(self.ctx)
-
     def advance(self) -> None:
-        """행동이나 씬이 끝난 뒤: 쓰러짐 확인 → 이벤트 확인 → 씬 → 다음 주 순으로 진행한다."""
-        from .view.states import EndingState, SceneState, WeekPlanningState
-
-        stats = self.ctx.stats
-        if stats.get(StatType.MENTAL) <= 0 or stats.get(StatType.STAMINA) <= 0:
-            self.ctx.set_flag("collapsed")
-            self._pending_scenes.clear()
-            self.change_state(EndingState())
-            return
-
-        # 관찰자가 표시해 둔 변화를 이 시점에 한 번만 검사한다.
-        self._pending_scenes.extend(self._events.collect(self.ctx))
-
-        if self._pending_scenes:
-            scene = self._scenes[self._pending_scenes.popleft()]
+        """행동이나 씬이 끝난 뒤, 진행 규칙(TurnManager)이 정한 다음 화면으로 바꾼다."""
+        step = self.turns.advance()
+        if step is NextStep.PLAY_SCENE:
+            scene = self.turns.next_scene()
             self.change_state(SceneState(scene, scene.start_id))
-        elif self.ctx.week >= GameContext.TOTAL_WEEKS:
+        elif step is NextStep.SHOW_ENDING:
             self.change_state(EndingState())
         else:
-            self.ctx.set_week(self.ctx.week + 1)
             self.change_state(WeekPlanningState())
 
     # ── Memento: 만들기와 복원은 Game만 한다 ──
@@ -173,16 +120,14 @@ class Game:
             stats=self.ctx.stats.snapshot(),
             affection={c.id: c.affection for c in self.ctx.characters},
             flags=self.ctx.flags,
-            fired_events=self._events.fired,
+            fired_events=self.turns.events.fired,
             phase=phase,
             scene_id=scene_id,
             node_id=node_id,
-            pending_scenes=tuple(self._pending_scenes),
+            pending_scenes=self.turns.pending_scenes,
         )
 
     def _restore(self, memento: GameMemento) -> None:
-        from .view.states import SceneState, WeekPlanningState
-
         self.ctx.restore(memento.week, memento.flags)
         self.ctx.stats.restore(memento.stats)
         for character in self.ctx.characters:
@@ -191,10 +136,10 @@ class Game:
                 character.restore_affection(
                     max(character.MIN_AFFECTION, min(character.MAX_AFFECTION, value)))
             character.on_week_start(memento.week)   # 주차에 따른 태도(전략)도 다시 맞춘다
-        self._events.restore_fired(memento.fired_events)
-        self._pending_scenes = deque(s for s in memento.pending_scenes if s in self._scenes)
+        self.turns.events.restore_fired(memento.fired_events)
+        self.turns.restore_pending_scenes(memento.pending_scenes)
 
-        scene = self._scenes.get(memento.scene_id)
+        scene = self.turns.scenes.get(memento.scene_id)
         if memento.phase is Phase.SCENE and scene and scene.node(memento.node_id):
             self.change_state(SceneState(scene, memento.node_id))
         else:

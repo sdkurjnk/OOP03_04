@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import os
 from typing import Callable
 
 from ..model.condition import DataError, parse_condition
@@ -11,6 +12,8 @@ from ..model.dialogue import AUTO, END, Choice, ChoiceNode, ConditionNode, Effec
 from ..model.effect import parse_effects
 from ..model.ending import Ending, EndingJudge
 from ..model.event import EventManager, GameEvent
+from ..model.turn import TurnManager
+
 
 def _for_each_line(path: str, handle: Callable[[str], None],
                    finish: Callable[[], None] = lambda: None) -> None:
@@ -138,3 +141,49 @@ def load_endings(path: str, judge: EndingJudge) -> None:
                          parts[3].replace("\\n", "\n")))
 
     _for_each_line(path, handle)
+
+
+class GameLoader:
+    """데이터 폴더의 세 파일을 읽고 검사해서 게임 진행 관리자(TurnManager)를 만든다."""
+
+    def __init__(self, data_dir: str) -> None:
+        self._data_dir = data_dir
+
+    def load(self) -> TurnManager:
+        scenes = load_scenes(self._path("scenes.txt"))
+        events = EventManager()
+        load_events(self._path("events.txt"), events)
+        endings = EndingJudge()
+        load_endings(self._path("endings.txt"), endings)
+        turns = TurnManager(scenes, events, endings)
+        self.validate(turns)
+        return turns
+
+    def _path(self, name: str) -> str:
+        return os.path.join(self._data_dir, name)
+
+    @staticmethod
+    def validate(turns: TurnManager) -> None:
+        """데이터 파일의 오타(없는 씬, 없는 인물 이름)를 게임 도중이 아니라 시작할 때 잡는다.
+
+        각 객체가 자기 내용을 검사한다(validate). 조건을 계산해 보는 방식과 달리
+        and/or 뒤쪽처럼 계산되지 않는 부분의 오타도 잡는다.
+        """
+        ctx = turns.ctx
+        for scene in turns.scenes.values():
+            scene.validate(ctx)
+        for event in turns.events.events:
+            if event.scene_id not in turns.scenes:
+                raise DataError(f"이벤트 '{event.id}'가 없는 씬 '{event.scene_id}'를 가리킵니다")
+            try:
+                event.validate(ctx)
+            except DataError as error:
+                raise DataError(f"이벤트 '{event.id}': {error}") from None
+        if not turns.endings.endings:
+            raise DataError("엔딩이 하나도 없습니다")
+        for ending in turns.endings.endings:
+            try:
+                ending.condition.validate(ctx)
+            except DataError as error:
+                raise DataError(f"엔딩 '{ending.id}': {error}") from None
+        turns.decide_ending()

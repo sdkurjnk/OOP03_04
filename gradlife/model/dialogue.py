@@ -2,7 +2,7 @@
 
 pygame은 이벤트 루프로 돌기 때문에 노드가 입력을 직접 기다릴 수 없다.
 그래서 노드는 "무엇을 보여 줄지"(present)와 "입력을 받은 뒤 어디로 갈지"(resolve)
-두 가지만 알려 주고, 화면과 입력은 SceneState가 맡는다.
+두 가지만 알려 준다. 노드를 따라가는 일은 SceneRunner가, 화면과 입력은 SceneState가 맡는다.
 """
 from __future__ import annotations
 
@@ -32,6 +32,12 @@ class LineView:
 class ChoiceView:
     """선택지를 보여 달라."""
     options: list[str]
+
+
+@dataclass
+class NoticeView:
+    """방금 적용된 효과의 한 줄 요약을 보여 달라."""
+    text: str
 
 
 @dataclass
@@ -235,3 +241,61 @@ class Scene:
                 node.validate(ctx)
             except DataError as error:
                 raise DataError(f"씬 '{self.id}'의 노드 '{node.id}': {error}") from None
+
+
+class SceneRunner:
+    """씬 하나를 따라간다. 화면은 모르고, 지금 보여 줄 것(view)만 알려 준다.
+
+    조용한 노드(분기, 효과)는 알아서 처리하고 대사·선택지·효과 요약에서 멈춘다.
+    씬이 끝나면 view가 None이 된다.
+    """
+
+    def __init__(self, scene: Scene, ctx: "GameContext", node_id: str) -> None:
+        self.scene = scene
+        self.node_id = node_id
+        self._ctx = ctx
+        self.view: LineView | ChoiceView | NoticeView | None = None
+        self._settle()
+
+    @property
+    def finished(self) -> bool:
+        return self.view is None
+
+    @property
+    def at_checkpoint(self) -> bool:
+        """되감기 지점(선택지)에서 멈춰 있는가."""
+        if self.view is None or isinstance(self.view, NoticeView):
+            return False
+        return self.scene.node(self.node_id).is_checkpoint
+
+    def next(self) -> None:
+        """대사나 효과 요약을 넘긴다."""
+        if isinstance(self.view, LineView):
+            self.node_id = self.scene.node(self.node_id).resolve(self._ctx, None).next
+        elif not isinstance(self.view, NoticeView):
+            return
+        self._settle()
+
+    def choose(self, index: int) -> None:
+        """선택지를 고른다."""
+        result = self.scene.node(self.node_id).resolve(self._ctx, index)
+        self.node_id = result.next
+        if result.summary:
+            self.view = NoticeView(result.summary)
+        else:
+            self._settle()
+
+    def _settle(self) -> None:
+        """보여 줄 것이 나올 때까지 조용한 노드를 처리한다."""
+        while self.node_id != END:
+            node = self.scene.node(self.node_id)
+            view = node.present(self._ctx)
+            if view is not None:
+                self.view = view
+                return
+            result = node.resolve(self._ctx, None)
+            self.node_id = result.next
+            if result.summary:
+                self.view = NoticeView(result.summary)
+                return
+        self.view = None

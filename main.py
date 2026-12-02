@@ -9,6 +9,7 @@ from gradlife.model.condition import DataError
 from gradlife.game import Game
 from gradlife.io.resources import ResourceLocator
 
+
 def show_error(message: str) -> None:
     """오류를 알린다. 콘솔 없는 실행 파일에서는 메시지 창으로 보여 준다."""
     print(message, file=sys.stderr)
