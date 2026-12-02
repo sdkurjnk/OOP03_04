@@ -13,7 +13,7 @@ from ..model.effect import signed
 from ..model.memento import Phase
 from ..model.stats import Stats, StatType
 from ..model.turn import ActionReport, WeekReport
-from .ui import (HEIGHT, STAT_COLORS, WIDTH, Button, Theme, draw_avatar, draw_card, draw_chip,
+from .ui import (AVATAR_COLORS, HEIGHT, STAT_COLORS, WIDTH, Button, Theme, draw_card, draw_chip,
                  draw_gauge, draw_text, wrap)
 
 if TYPE_CHECKING:
@@ -25,6 +25,8 @@ NUMBER_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygam
 
 
 class GameState(ABC):
+    REWIND_SKIP = 1   # 이 화면이 들어올 때 남긴 체크포인트 수. 되감을 때 이만큼 건너뛴다.
+
     def __init__(self) -> None:
         self.buttons: list[Button] = []
 
@@ -57,6 +59,20 @@ class GameState(ABC):
         for button in self.buttons:
             button.draw(surface, game.fonts)
 
+    # 여러 화면이 같이 쓰는 동작
+
+    def _rewind(self, game: "Game") -> None:
+        if game.rewind(self.REWIND_SKIP):
+            game.toast("직전 선택 지점으로 되돌아갔습니다")
+        else:
+            game.toast("더 되돌아갈 지점이 없습니다")
+
+    def _load(self, game: "Game") -> None:
+        if game.load_from_file():
+            game.toast("불러왔습니다")
+        else:
+            game.toast("불러올 저장 파일이 없거나 손상됐습니다")
+
 
 def color_for_delta(delta: int):
     return Theme.PLUS if delta > 0 else Theme.MINUS
@@ -69,26 +85,17 @@ class TitleState(GameState):
     def enter(self, game):
         x, width = WIDTH // 2 - 160, 320
         self.buttons = [
-            Button((x, 360, width, 56), "새 게임", lambda: self._new(game), style="primary"),
-            Button((x, 428, width, 52), "이어하기", lambda: self._load(game)),
-            Button((x, 492, width, 52), "종료", game.quit),
+            Button((x, 360, width, 56), "새 게임", lambda: self._new(game), style="primary",
+                   hotkeys=(pygame.K_1, pygame.K_n, *ADVANCE_KEYS)),
+            Button((x, 428, width, 52), "이어하기", lambda: self._load(game),
+                   hotkeys=(pygame.K_2, pygame.K_l)),
+            Button((x, 492, width, 52), "종료", game.quit,
+                   hotkeys=(pygame.K_3, pygame.K_q, pygame.K_ESCAPE)),
         ]
 
     def _new(self, game):
         game.new_game()
         game.change_state(WeekPlanningState())
-
-    def _load(self, game):
-        if not game.load_from_file():
-            game.toast("불러올 저장 파일이 없거나 손상됐습니다")
-
-    def on_key(self, game, key):
-        if key in (pygame.K_1, pygame.K_n) or key in ADVANCE_KEYS:
-            self._new(game)
-        elif key in (pygame.K_2, pygame.K_l):
-            self._load(game)
-        elif key in (pygame.K_3, pygame.K_q, pygame.K_ESCAPE):
-            game.quit()
 
     def draw(self, game, surface):
         fonts = game.fonts
@@ -124,11 +131,13 @@ class WeekPlanningState(GameState):
         for i, action in enumerate(game.actions.actions):
             rect = (416 + (i % 2) * 280, 132 + (i // 2) * 100, 268, 90)
             self.buttons.append(Button(rect, action.name, lambda a=action: self._add(game, a),
-                                       style="card", sub=action.summary, badge=str(i + 1)))
+                                       style="card", sub=action.summary, badge=str(i + 1),
+                                       hotkeys=(NUMBER_KEYS[i],)))
         self.buttons += [
-            Button((416, 604, 96, 44), "되감기", lambda: self._rewind(game)),
-            Button((520, 604, 80, 44), "저장", lambda: self._save(game)),
-            Button((608, 604, 104, 44), "불러오기", lambda: self._load(game)),
+            Button((416, 604, 96, 44), "되감기", lambda: self._rewind(game), hotkeys=(pygame.K_r,)),
+            Button((520, 604, 80, 44), "저장", lambda: self._save(game), hotkeys=(pygame.K_s,)),
+            Button((608, 604, 104, 44), "불러오기", lambda: self._load(game),
+                   hotkeys=(pygame.K_l,)),
         ]
         self.run_button = Button((728, 598, 232, 54), "이번 주 시작", lambda: self._run(game),
                                  style="primary")
@@ -153,33 +162,12 @@ class WeekPlanningState(GameState):
     def _save(self, game):
         game.toast("저장했습니다" if game.save_to_file() else "저장에 실패했습니다")
 
-    def _load(self, game):
-        if game.load_from_file():
-            game.toast("불러왔습니다")
-        else:
-            game.toast("불러올 저장 파일이 없거나 손상됐습니다")
-
-    def _rewind(self, game):
-        if game.rewind(1):
-            game.toast("직전 선택 지점으로 되돌아갔습니다")
-        else:
-            game.toast("더 되돌아갈 지점이 없습니다")
-
     def on_key(self, game, key):
-        actions = game.actions.actions
-        if key in NUMBER_KEYS[:len(actions)]:
-            self._add(game, actions[NUMBER_KEYS.index(key)])
-        elif key in (pygame.K_u, pygame.K_BACKSPACE):
+        # 버튼 단축키가 처리하지 않은 키만 온다.
+        if key in (pygame.K_u, pygame.K_BACKSPACE):
             self._undo(game)
         elif key == pygame.K_g or key in ADVANCE_KEYS:
-            self._run(game)
-        elif key == pygame.K_s:
-            self._save(game)
-        elif key == pygame.K_l:
-            self._load(game)
-        elif key == pygame.K_r:
-            self._rewind(game)
-
+            self._run(game)   # 시작 버튼이 꺼져 있어도 왜 안 되는지 알려 준다
     def _slot_rect(self, index: int) -> pygame.Rect:
         return pygame.Rect(416 + index * 280, self.SLOT_Y, 268, 56)
 
@@ -256,7 +244,7 @@ class WeekPlanningState(GameState):
         y = 140
         for stat in StatType:
             value = game.ctx.stats.get(stat)
-            low = stat in (StatType.MENTAL, StatType.STAMINA) and value <= 25
+            low = game.ctx.stats.is_low(stat)
             draw_text(surface, fonts.get(15), stat.label, Theme.SUB, (44, y))
             draw_text(surface, fonts.get(16, bold=True), str(value),
                       Theme.MINUS if low else Theme.TEXT, (364, y - 1), align="right")
@@ -270,12 +258,12 @@ class WeekPlanningState(GameState):
         draw_text(surface, fonts.get(20, bold=True), "연구실 사람들", Theme.TEXT, (44, 358))
         y = 400
         for character in game.ctx.characters:
-            draw_avatar(surface, fonts, (64, y + 22), 20, character.id, character.name)
+            game.portraits.draw(surface, fonts, (64, y + 22), 20, character.id, character.name)
             draw_text(surface, fonts.get(16, bold=True), character.name, Theme.TEXT, (96, y))
             name_width = fonts.get(16, bold=True).size(character.name)[0]
             draw_text(surface, fonts.get(13), character.role, Theme.SUB,
                       (96 + name_width + 8, y + 3))
-            alert = character.strategy.label == "마감 예민"
+            alert = character.strategy.is_alert
             chip_font = fonts.get(12, bold=True)
             chip_width = chip_font.size(character.strategy.label)[0] + 16
             draw_chip(surface, chip_font, character.strategy.label, (364 - chip_width, y - 2),
@@ -302,12 +290,8 @@ class WeekRunState(GameState):
     def enter(self, game):
         self.report = game.turns.run_week(self._plan)
         self.buttons = [Button((WIDTH // 2 - 130, 606, 260, 54), "계속",
-                               lambda: game.advance(), style="primary")]
-
-    def on_key(self, game, key):
-        if key in ADVANCE_KEYS:
-            game.advance()
-
+                               lambda: game.advance(), style="primary", hotkeys=ADVANCE_KEYS)]
+        
     def draw(self, game, surface):
         fonts = game.fonts
         surface.fill(Theme.BG)
@@ -348,7 +332,8 @@ class WeekRunState(GameState):
         if not entry.reactions:
             draw_text(surface, fonts.get(15), "아무도 신경 쓰지 않았다.", Theme.FAINT, (x, y))
         for reaction in entry.reactions:
-            draw_avatar(surface, fonts, (x + 16, y + 20), 16, reaction.character_id, reaction.name)
+            game.portraits.draw(surface, fonts, (x + 16, y + 20), 16, reaction.character_id,
+                                reaction.name)            
             draw_text(surface, fonts.get(15, bold=True), reaction.name, Theme.TEXT, (x + 42, y))
             draw_text(surface, fonts.get(15, bold=True), f"호감도 {signed(reaction.delta)}",
                       color_for_delta(reaction.delta), (right, y), align="right")
@@ -401,24 +386,16 @@ class SceneState(GameState):
         height, gap = 78, 14
         top = 96 + (318 - (len(view.options) * (height + gap) - gap)) // 2
         for i, option in enumerate(view.options):
-            # "문구 (대가)" 형태면 괄호 안을 설명으로 나눠 보여 준다.
-            label, sub = option, ""
-            if option.endswith(")") and " (" in option:
-                label, sub = option[:-1].rsplit(" (", 1)
             rect = (120, top + i * (height + gap), 760, height)
-            self.buttons.append(Button(rect, label, lambda index=i: self._choose(game, index),
-                                       style="card", sub=sub, badge=str(i + 1)))
-        self.buttons.append(Button((856, 22, 116, 40), "되감기 (R)", lambda: self._rewind(game)))
-
+            self.buttons.append(Button(rect, option.label, lambda index=i: self._choose(game, index),
+                                       style="card", sub=option.cost, badge=str(i + 1),
+                                       hotkeys=(NUMBER_KEYS[i],)))
+        self.buttons.append(Button((856, 22, 116, 40), "되감기 (R)", lambda: self._rewind(game),
+                                   hotkeys=(pygame.K_r,)))
+        
     def _choose(self, game, index: int) -> None:
         self._runner.choose(index)
         self._present(game)
-
-    def _rewind(self, game) -> None:
-        if game.rewind(1):
-            game.toast("직전 선택 지점으로 되돌아갔습니다")
-        else:
-            game.toast("더 되돌아갈 지점이 없습니다")
 
     def _next_line(self, game) -> None:
         if self._runner.finished or self._choosing:
@@ -434,12 +411,8 @@ class SceneState(GameState):
         return isinstance(self._runner.view, ChoiceView)
 
     def on_key(self, game, key):
-        if self._choosing:
-            if key in NUMBER_KEYS[:len(self._runner.view.options)]:
-                self._choose(game, NUMBER_KEYS.index(key))
-            elif key == pygame.K_r:
-                self._rewind(game)
-        elif key in ADVANCE_KEYS:
+        # 선택지 번호와 R은 버튼 단축키가 처리한다.
+        if key in ADVANCE_KEYS:
             self._next_line(game)
 
     def on_click(self, game, pos):
@@ -483,7 +456,6 @@ class SceneState(GameState):
         self.draw_buttons(game, surface)
 
     def _avatar_color(self):
-        from .ui import AVATAR_COLORS
         return AVATAR_COLORS.get(self._line.speaker_id, Theme.SUB)
 
     def _draw_speaker(self, game, surface, stage):
@@ -491,7 +463,7 @@ class SceneState(GameState):
         character = game.ctx.find_character(self._line.speaker_id)
         center = (stage.centerx, stage.y + 140)
         surface.circle(Theme.BG, center, 92)
-        draw_avatar(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker)
+        game.portraits.draw(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker)
         draw_text(surface, fonts.get(20, bold=True), self._line.speaker, Theme.TEXT,
                   (stage.centerx, stage.y + 244), align="center")
         if character:
@@ -503,31 +475,19 @@ class SceneState(GameState):
 
 
 class EndingState(GameState):
+    REWIND_SKIP = 0   # 엔딩 화면은 체크포인트를 남기지 않으므로 가장 최근 지점으로 바로 돌아간다.
+
     def enter(self, game):
         self._ending = game.turns.decide_ending()
         self._text = "\n".join(line.strip() for line in self._ending.text.split("\n"))
         y = 566
         self.buttons = [
-            Button((190, y, 150, 50), "되감기 (R)", lambda: self._rewind(game)),
+            Button((190, y, 150, 50), "되감기 (R)", lambda: self._rewind(game),
+                   hotkeys=(pygame.K_r,)),
             Button((352, y, 296, 50), "타이틀로", lambda: game.change_state(TitleState()),
-                   style="primary"),
-            Button((660, y, 150, 50), "종료", game.quit),
+                   style="primary", hotkeys=(pygame.K_t, *ADVANCE_KEYS)),
+            Button((660, y, 150, 50), "종료", game.quit, hotkeys=(pygame.K_q, pygame.K_ESCAPE)),
         ]
-
-    def _rewind(self, game):
-        # 엔딩 화면은 체크포인트를 남기지 않으므로 가장 최근 지점으로 바로 돌아간다.
-        if game.rewind(0):
-            game.toast("직전 선택 지점으로 되돌아갔습니다")
-        else:
-            game.toast("되돌아갈 지점이 없습니다")
-
-    def on_key(self, game, key):
-        if key == pygame.K_r:
-            self._rewind(game)
-        elif key in (pygame.K_t,) or key in ADVANCE_KEYS:
-            game.change_state(TitleState())
-        elif key in (pygame.K_q, pygame.K_ESCAPE):
-            game.quit()
 
     def draw(self, game, surface):
         fonts, ctx = game.fonts, game.ctx
@@ -557,7 +517,8 @@ class EndingState(GameState):
                        STAT_COLORS[stat.value])
         for i, character in enumerate(ctx.characters):
             row = y + i * 36
-            draw_avatar(surface, fonts, (mid + 12, row + 12), 12, character.id, character.name)
+            game.portraits.draw(surface, fonts, (mid + 12, row + 12), 12, character.id,
+                                character.name)            
             draw_text(surface, fonts.get(15), character.name, Theme.SUB, (mid + 34, row))
             draw_text(surface, fonts.get(15, bold=True), str(character.affection), Theme.TEXT,
                       (card.right - 40, row), align="right")

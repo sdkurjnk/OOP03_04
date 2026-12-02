@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Callable
+from typing import Callable, Sequence
 
 import pygame
 
@@ -225,10 +225,10 @@ def draw_gauge(surface: Canvas, rect, ratio: float, color) -> None:
 
 
 class Portraits:
-    """인물 그림 보관소.
+    """인물 그림 보관소. 게임이 하나 만들어 화면들에 빌려준다.
 
-    assets/portraits/<인물 id>.png (또는 .jpg, .jpeg)가 있으면 원 모양으로 잘라 쓴다.
-    파일이 없거나 열 수 없으면 None을 돌려주고, 그때는 색 원 아바타가 대신 그려진다.
+    assets/portraits/<인물 id>.png (또는 .jpg, .jpeg)가 있으면 원 모양으로 잘라 쓰고,
+    파일이 없거나 열 수 없으면 색 원에 이름 한 글자를 대신 그린다.
     """
 
     EXTENSIONS = (".png", ".jpg", ".jpeg")
@@ -284,30 +284,19 @@ class Portraits:
         self._scaled[key] = result
         return result
 
-
-_portraits: Portraits | None = None
-
-
-def set_asset_dir(base_dir: str) -> None:
-    """인물 그림을 찾을 기준 폴더를 정한다. 게임이 시작할 때 한 번 부른다."""
-    global _portraits
-    _portraits = Portraits(base_dir)
-
-
-def draw_avatar(surface: Canvas, fonts: Fonts, center, radius: int, char_id: str,
-                name: str) -> None:
-    """인물 그림이 있으면 그림을, 없으면 색 원에 이름 한 글자를 그린다."""
-    portrait = _portraits.get(char_id, surface.px(radius)) if _portraits else None
-    if portrait is not None:
-        surface.blit(portrait, center, "center")
-        return
-    color = AVATAR_COLORS.get(char_id, Theme.FAINT)
-    surface.circle(color, center, radius)
-    initial = name.split()[-1][0] if name else "?"
-    font = fonts.get(max(12, int(radius * 0.95)), bold=True)
-    image = font.render(initial, True, (255, 255, 255))
-    surface.blit(image, center, "center")
-
+    def draw(self, surface: Canvas, fonts: Fonts, center, radius: int, char_id: str,
+             name: str) -> None:
+        """인물 그림이 있으면 그림을, 없으면 색 원에 이름 한 글자를 그린다."""
+        portrait = self.get(char_id, surface.px(radius))
+        if portrait is not None:
+            surface.blit(portrait, center, "center")
+            return
+        color = AVATAR_COLORS.get(char_id, Theme.FAINT)
+        surface.circle(color, center, radius)
+        initial = name.split()[-1][0] if name else "?"
+        font = fonts.get(max(12, int(radius * 0.95)), bold=True)
+        image = font.render(initial, True, (255, 255, 255))
+        surface.blit(image, center, "center")
 
 def draw_chip(surface: Canvas, font: ScaledFont, text: str, pos,
               fg=Theme.ACCENT, bg=Theme.ACCENT_SOFT) -> pygame.Rect:
@@ -319,25 +308,33 @@ def draw_chip(surface: Canvas, font: ScaledFont, text: str, pos,
 
 
 class Button:
-    """클릭할 수 있는 사각형. style: primary(강조), secondary(회색), card(제목+설명)."""
+    """클릭하거나 단축키(hotkeys)를 누르면 on_click을 부르는 사각형.
+
+    style: primary(강조), secondary(회색), card(제목+설명).
+    """
 
     def __init__(self, rect, label: str, on_click: Callable[[], None], *, style: str = "secondary",
-                 sub: str = "", badge: str = "") -> None:
+                 sub: str = "", badge: str = "", hotkeys: Sequence[int] = ()) -> None:
         self.rect = pygame.Rect(rect)
         self.label = label
         self.sub = sub
         self.badge = badge
         self.on_click = on_click
         self.style = style
+        self.hotkeys = tuple(hotkeys)
         self.enabled = True
 
     def handle(self, event: pygame.event.Event) -> bool:
-        if (self.enabled and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
-                and self.rect.collidepoint(event.pos)):
+        if not self.enabled:
+            return False
+        clicked = (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                   and self.rect.collidepoint(event.pos))
+        pressed = event.type == pygame.KEYDOWN and event.key in self.hotkeys
+        if clicked or pressed:
             self.on_click()
             return True
         return False
-
+    
     def draw(self, surface: Canvas, fonts: Fonts) -> None:
         hover = self.enabled and self.rect.collidepoint(surface.to_logical(pygame.mouse.get_pos()))
         if self.style == "primary":

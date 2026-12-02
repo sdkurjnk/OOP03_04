@@ -29,9 +29,15 @@ class LineView:
 
 
 @dataclass
+class ChoiceOption:
+    label: str
+    cost: str = ""   # 고르면 치르는 대가. 없으면 ""
+
+
+@dataclass
 class ChoiceView:
     """선택지를 보여 달라."""
-    options: list[str]
+    options: list[ChoiceOption]
 
 
 @dataclass
@@ -108,10 +114,16 @@ class LineNode(DialogueNode):
 
 @dataclass
 class Choice:
+    """선택지 하나. 문구 끝 괄호 안은 대가로 따로 보여 준다. 예) 밤을 새운다 (몸이 축난다)"""
     text: str
     effect: Effect
     next: str
 
+    def option(self) -> ChoiceOption:
+        if self.text.endswith(")") and " (" in self.text:
+            label, cost = self.text[:-1].rsplit(" (", 1)
+            return ChoiceOption(label, cost)
+        return ChoiceOption(self.text)
 
 class ChoiceNode(DialogueNode):
     """선택지. 고르기 직전이 되감기 지점이 된다."""
@@ -126,8 +138,8 @@ class ChoiceNode(DialogueNode):
         self._choices.append(choice)
 
     def present(self, ctx):
-        return ChoiceView([choice.text for choice in self._choices])
-
+        return ChoiceView([choice.option() for choice in self._choices])
+    
     def resolve(self, ctx, choice):
         picked = self._choices[choice]
         picked.effect.apply(ctx)
