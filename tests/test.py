@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -21,6 +22,7 @@ import pygame  # noqa: E402
 
 from gradlife.condition import DataError  # noqa: E402
 from gradlife.game import Game  # noqa: E402
+from gradlife.resources import ResourceLocator  # noqa: E402
 from gradlife.stats import StatType  # noqa: E402
 
 MAX_FRAMES = 3000
@@ -176,6 +178,27 @@ class DataValidationTest(unittest.TestCase):
             file.write("\nbroken | 10 | once | mentall <= 10 | first_meeting\n")
         with self.assertRaises(DataError):
             make_game(self, data_dir)
+
+
+class ResourceLocatorTest(unittest.TestCase):
+    def test_source_run_uses_project_folder(self):
+        """소스로 실행하면 자원과 저장 파일 모두 프로젝트 폴더를 쓴다."""
+        locator = ResourceLocator.detect()
+        self.assertEqual(os.path.normcase(locator.resource_dir), os.path.normcase(ROOT))
+        self.assertTrue(os.path.isfile(os.path.join(locator.data_dir, "scenes.txt")))
+        self.assertEqual(os.path.dirname(locator.save_path), locator.user_dir)
+
+    def test_frozen_run_reads_bundle_and_saves_next_to_executable(self):
+        """실행 파일로 실행하면 자원은 압축이 풀린 폴더에서 읽고, 저장 파일은 실행 파일 옆에 둔다."""
+        bundle = os.path.join(tempfile.gettempdir(), "_MEI_test")
+        executable = os.path.join(tempfile.gettempdir(), "GradLife", "GradLife.exe")
+        with (mock.patch.object(sys, "frozen", True, create=True),
+              mock.patch.object(sys, "_MEIPASS", bundle, create=True),
+              mock.patch.object(sys, "executable", executable)):
+            locator = ResourceLocator.detect()
+        self.assertEqual(locator.data_dir, os.path.join(bundle, "data"))
+        self.assertEqual(locator.save_path,
+                         os.path.join(os.path.dirname(executable), "save.json"))
 
 
 if __name__ == "__main__":

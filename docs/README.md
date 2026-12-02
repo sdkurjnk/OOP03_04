@@ -25,6 +25,17 @@ python main.py
 | `--data 폴더` | 데이터 폴더 지정 (기본 `data`) |
 | `--save 파일` | 저장 파일 지정 (기본 `save.json`) |
 
+## 실행 파일 만들기
+
+PyInstaller로 실행 파일 하나를 만들 수 있습니다. `data/`와 `assets/`가 실행 파일 안에 함께 들어갑니다.
+
+```bash
+pip install pyinstaller
+python -m PyInstaller GradLife.spec
+```
+
+결과물은 `dist/GradLife.exe`입니다. 어느 폴더로 옮겨도 실행되며, 저장 파일(`save.json`)은 실행 파일과 같은 폴더에 생깁니다. 처음 실행할 때는 압축을 푸느라 몇 초 걸릴 수 있습니다.
+
 ## 조작
 
 마우스만으로 전부 할 수 있고, 키보드 단축키도 있습니다.
