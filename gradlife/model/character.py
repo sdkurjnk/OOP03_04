@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterator
 
 from .action import ActionKind, ActionResult
-from .stats import ChangeObserver, StatType
-
+from .stats import BoundedValue, ChangeObserver, Observable, StatType
 if TYPE_CHECKING:
     from .context import GameContext
 
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
 
 class ReactionStrategy(ABC):
     label: str = ""
+    is_alert = False   # 화면에 경고색으로 보여 줄 태도인가
 
     @abstractmethod
     def calc_delta(self, result: ActionResult, ctx: "GameContext") -> int:
@@ -41,6 +41,7 @@ class DeadlineReaction(ReactionStrategy):
     """마감 주간의 교수. 같은 행동에도 훨씬 날카롭게 반응한다."""
 
     label = "마감 예민"
+    is_alert = True
 
     def calc_delta(self, result, ctx):
         if result.kind is ActionKind.WORK:
@@ -96,28 +97,30 @@ class CaringReaction(ReactionStrategy):
 # ── 인물 ────────────────────────────────────────────────────────
 
 
-class Character(ABC):
+class Character(Observable, ChangeObserver, ABC):
     """연구실 인물.
 
+    호감도 변화를 알리는 쪽(Observable)이면서, 주차 변화를 구독하는 쪽(ChangeObserver)이다.
     호감도 계산은 전략에 맡기고, 서브클래스는 인물 고유의 말투(comment)와
-    주차에 따른 태도 변화(on_week_start)를 담당한다.
+    주차에 따른 태도 변화(on_week_changed)를 담당한다.
     """
 
     MIN_AFFECTION = 0
     MAX_AFFECTION = 100
     role: str = ""
+    color: tuple[int, int, int] = (176, 184, 193)   # 그림이 없을 때 아바타 색
 
     def __init__(self, char_id: str, name: str, affection: int,
                  strategy: ReactionStrategy) -> None:
+        super().__init__()
         self.id = char_id
         self.name = name
-        self._affection = affection
+        self._affection = BoundedValue(affection, self.MIN_AFFECTION, self.MAX_AFFECTION)
         self._strategy = strategy
-        self._observers: list[ChangeObserver] = []
 
     @property
     def affection(self) -> int:
-        return self._affection
+        return self._affection.value
 
     @property
     def strategy(self) -> ReactionStrategy:
@@ -125,42 +128,32 @@ class Character(ABC):
 
     def react(self, result: ActionResult, ctx: "GameContext") -> int:
         """행동 결과에 반응하고 실제 호감도 변화량을 돌려준다."""
-        before = self._affection
+        before = self.affection
         self.change_affection(self._strategy.calc_delta(result, ctx))
-        return self._affection - before
+        return self.affection - before
 
     def change_affection(self, amount: int) -> None:
-        old = self._affection
-        new = max(self.MIN_AFFECTION, min(self.MAX_AFFECTION, old + amount))
-        if new == old:
-            return
-        self._affection = new
-        for observer in self._observers:
-            observer.on_affection_changed(self, old, new)
+        old, new = self._affection.add(amount)
+        if new != old:
+            self._notify(lambda observer: observer.on_affection_changed(self, old, new))
 
     def restore_affection(self, value: int) -> None:
-        """메멘토 복원용: 통지하지 않는다."""
-        self._affection = value
-
-    def add_observer(self, observer: ChangeObserver) -> None:
-        self._observers.append(observer)
+        """메멘토 복원용: 범위만 맞추고 통지하지 않는다."""
+        self._affection.set(value)
 
     @abstractmethod
     def comment(self, delta: int) -> str:
         """호감도가 delta만큼 변했을 때 던지는 한마디."""
 
-    def on_week_start(self, week: int) -> None:
-        """주가 시작될 때 불린다. 태도가 바뀌는 인물만 재정의한다."""
-
-
 class Professor(Character):
     role = "지도교수"
+    color = (74, 85, 162)
     DEADLINE_WEEKS = (7, 8, 15, 16)
 
     def __init__(self) -> None:
         super().__init__("professor", "강 교수", 30, AchievementReaction())
 
-    def on_week_start(self, week: int) -> None:
+    def on_week_changed(self, week: int) -> None:
         # 실행 중에 전략을 교체한다: 마감 주간에는 예민해진다.
         deadline = week in self.DEADLINE_WEEKS
         if deadline and not isinstance(self._strategy, DeadlineReaction):
@@ -178,6 +171,7 @@ class Professor(Character):
 
 class Senior(Character):
     role = "친절한 선배"
+    color = (34, 170, 130)
 
     def __init__(self) -> None:
         super().__init__("senior", "윤 선배", 40, SocialReaction())
@@ -192,6 +186,7 @@ class Senior(Character):
 
 class Rival(Character):
     role = "경쟁 동기"
+    color = (235, 120, 60)
 
     def __init__(self) -> None:
         super().__init__("rival", "동기 태민", 30, CompetitiveReaction())
@@ -204,6 +199,7 @@ class Rival(Character):
 
 class Junior(Character):
     role = "연구실 막내"
+    color = (240, 170, 30)
 
     def __init__(self) -> None:
         super().__init__("junior", "막내 하람", 40, CaringReaction())
@@ -214,5 +210,20 @@ class Junior(Character):
         return "선배님 바쁘시죠..."
 
 
-def create_cast() -> list[Character]:
-    return [Professor(), Senior(), Rival(), Junior()]
+class CharacterRegistry:
+    """[Factory] 연구실 인물 목록. 인물을 만들어 등록하고 id로 찾는다.
+
+    새 인물은 Character 서브클래스를 만들고 CAST에 한 줄만 추가하면 된다.
+    """
+
+    CAST: tuple[type[Character], ...] = (Professor, Senior, Rival, Junior)
+
+    def __init__(self) -> None:
+        self._characters = {character.id: character for character in (cls() for cls in self.CAST)}
+
+    def __iter__(self) -> Iterator[Character]:
+        return iter(self._characters.values())
+
+    def find(self, char_id: str) -> Character | None:
+        return self._characters.get(char_id)
+    

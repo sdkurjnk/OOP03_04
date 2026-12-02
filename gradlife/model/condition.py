@@ -6,20 +6,23 @@ import re
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Callable
 
+from .errors import DataError
 from .stats import StatType, parse_stat
 
 if TYPE_CHECKING:
     from .context import GameContext
 
 
-class DataError(Exception):
-    """데이터 파일의 내용이 잘못됐을 때."""
-
-
 class Condition(ABC):
     @abstractmethod
     def evaluate(self, ctx: "GameContext") -> bool:
         ...
+
+    def validate(self, ctx: "GameContext") -> None:
+        """데이터 오류(없는 인물 이름 등)가 있으면 DataError. 기본은 검사할 것이 없음.
+
+        evaluate()와 달리 and/or의 모든 자식을 끝까지 검사한다.
+        """
 
 
 _OPS: dict[str, Callable[[int, int], bool]] = {
@@ -54,6 +57,10 @@ class AffectionCondition(Condition):
             raise DataError(f"조건식에 없는 이름: {self._char_id}")
         return self._op(character.affection, self._value)
 
+    def validate(self, ctx):
+        if ctx.find_character(self._char_id) is None:
+            raise DataError(f"조건식에 없는 이름: {self._char_id}")
+
 
 class WeekCondition(Condition):
     def __init__(self, op: str, value: int) -> None:
@@ -81,6 +88,10 @@ class AndCondition(Condition):
     def evaluate(self, ctx):
         return all(child.evaluate(ctx) for child in self._children)
 
+    def validate(self, ctx):
+        for child in self._children:
+            child.validate(ctx)
+
 
 class OrCondition(Condition):
     def __init__(self, children: list[Condition]) -> None:
@@ -89,6 +100,10 @@ class OrCondition(Condition):
     def evaluate(self, ctx):
         return any(child.evaluate(ctx) for child in self._children)
 
+    def validate(self, ctx):
+        for child in self._children:
+            child.validate(ctx)
+
 
 class NotCondition(Condition):
     def __init__(self, child: Condition) -> None:
@@ -96,6 +111,9 @@ class NotCondition(Condition):
 
     def evaluate(self, ctx):
         return not self._child.evaluate(ctx)
+
+    def validate(self, ctx):
+        self._child.validate(ctx)
 
 
 # ── 파서 ──

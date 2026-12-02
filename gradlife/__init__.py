@@ -1,5 +1,10 @@
 """대학원 생존기 : 1학기를 버텨라.
 
-게임 로직(stats, character, action, condition, effect, dialogue, event, ending,
-memento, loader)은 pygame을 전혀 모르고, 화면은 ui.py와 states.py만 다룬다.
+패키지는 세 계층으로 나뉜다.
+
+- model: 게임 규칙과 상태. pygame을 전혀 모른다.
+- io: 데이터 파일 읽기, 파일 위치.
+- view: pygame 화면과 입력.
+
+game.py가 세 계층을 조립하고 메인 루프를 돈다.
 """
