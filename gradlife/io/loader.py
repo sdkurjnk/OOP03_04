@@ -6,12 +6,11 @@ from __future__ import annotations
 
 from typing import Callable
 
-from .condition import DataError, parse_condition
-from .dialogue import AUTO, END, Choice, ChoiceNode, ConditionNode, EffectNode, LineNode, Scene
-from .effect import parse_effects
-from .ending import Ending, EndingJudge
-from .event import EventManager, GameEvent
-
+from ..model.condition import DataError, parse_condition
+from ..model.dialogue import AUTO, END, Choice, ChoiceNode, ConditionNode, EffectNode, LineNode, Scene
+from ..model.effect import parse_effects
+from ..model.ending import Ending, EndingJudge
+from ..model.event import EventManager, GameEvent
 
 def _for_each_line(path: str, handle: Callable[[str], None],
                    finish: Callable[[], None] = lambda: None) -> None:

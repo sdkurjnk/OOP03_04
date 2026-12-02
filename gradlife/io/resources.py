@@ -24,7 +24,8 @@ class ResourceLocator:
         """지금 실행 방식(소스 / 실행 파일)에 맞는 위치를 고른다."""
         if getattr(sys, "frozen", False):
             return cls(getattr(sys, "_MEIPASS"), os.path.dirname(os.path.abspath(sys.executable)))
-        project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # gradlife/
+        project_dir = os.path.dirname(package_dir)
         return cls(project_dir, project_dir)
 
     @property
