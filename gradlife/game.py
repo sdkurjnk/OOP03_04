@@ -57,15 +57,27 @@ class Game:
     # ── 준비 ──
 
     def _validate_data(self) -> None:
-        """데이터 파일의 오타(없는 씬, 없는 인물 이름)를 게임 도중이 아니라 시작할 때 잡는다."""
+        """데이터 파일의 오타(없는 씬, 없는 인물 이름)를 게임 도중이 아니라 시작할 때 잡는다.
+
+        각 객체가 자기 내용을 검사한다(validate). 조건을 계산해 보는 방식과 달리
+        and/or 뒤쪽처럼 계산되지 않는 부분의 오타도 잡는다.
+        """
+        for scene in self._scenes.values():
+            scene.validate(self.ctx)
         for event in self._events.events:
             if event.scene_id not in self._scenes:
                 raise DataError(f"이벤트 '{event.id}'가 없는 씬 '{event.scene_id}'를 가리킵니다")
-            event.is_triggered(self.ctx)
+            try:
+                event.validate(self.ctx)
+            except DataError as error:
+                raise DataError(f"이벤트 '{event.id}': {error}") from None
         if not self._endings.endings:
             raise DataError("엔딩이 하나도 없습니다")
         for ending in self._endings.endings:
-            ending.condition.evaluate(self.ctx)
+            try:
+                ending.condition.validate(self.ctx)
+            except DataError as error:
+                raise DataError(f"엔딩 '{ending.id}': {error}") from None
         self._endings.decide(self.ctx)
 
     def new_game(self) -> None:

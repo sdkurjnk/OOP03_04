@@ -22,6 +22,9 @@ class GameEvent:
     def is_triggered(self, ctx: "GameContext") -> bool:
         return self._condition.evaluate(ctx)
 
+    def validate(self, ctx: "GameContext") -> None:
+        self._condition.validate(ctx)
+
 
 class EventManager(ChangeObserver):
     """[Observer] 변화가 생겼다는 사실만 기억해 둔다.

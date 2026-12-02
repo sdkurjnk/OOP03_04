@@ -24,6 +24,9 @@ class Effect(ABC):
     def describe(self, ctx: "GameContext") -> str:
         """플레이어에게 보여 줄 한 줄 요약. 숨은 효과(플래그)는 빈 문자열."""
 
+    def validate(self, ctx: "GameContext") -> None:
+        """데이터 오류(없는 인물 이름 등)가 있으면 DataError. 기본은 검사할 것이 없음."""
+
 
 class StatEffect(Effect):
     def __init__(self, stat: StatType, amount: int) -> None:
@@ -50,6 +53,10 @@ class AffectionEffect(Effect):
         character = ctx.find_character(self._char_id)
         name = character.name if character else self._char_id
         return f"{name} 호감도 {signed(self._amount)}"
+
+    def validate(self, ctx):
+        if ctx.find_character(self._char_id) is None:
+            raise DataError(f"효과에 없는 이름: {self._char_id}")
 
 
 class FlagEffect(Effect):
@@ -79,6 +86,10 @@ class EffectList(Effect):
     def describe(self, ctx):
         parts = [effect.describe(ctx) for effect in self._effects]
         return " · ".join(part for part in parts if part)
+
+    def validate(self, ctx):
+        for effect in self._effects:
+            effect.validate(ctx)
 
 
 def parse_effects(text: str) -> EffectList:
