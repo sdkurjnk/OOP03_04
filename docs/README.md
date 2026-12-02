@@ -14,7 +14,9 @@ pip install -r requirements.txt
 python main.py
 ```
 
-한글 글꼴은 운영체제에 설치된 것(macOS: Apple SD 산돌고딕 Neo, Windows: 맑은 고딕, Linux: 나눔고딕)을 자동으로 찾습니다. 다른 글꼴을 쓰려면 `assets/font.ttf`로 넣어 두세요.
+한글 글꼴은 운영체제에 설치된 것(macOS: Apple SD 산돌고딕 Neo, Windows: 맑은 고딕, Linux: 나눔고딕)을 자동으로 찾고, 굵은 글씨는 같은 글꼴의 Bold 파일을 씁니다. 다른 글꼴을 쓰려면 `assets/font.ttf`(굵은 글꼴은 `assets/font-bold.ttf`)로 넣어 두세요.
+
+화면 배율(125%, 150%, 200% 등)에 맞춰 창을 크게 그려 고해상도 화면에서도 글자가 선명합니다. 창 크기를 직접 정하려면 환경 변수 `GRADLIFE_SCALE`을 지정하세요(예: PowerShell에서 `$env:GRADLIFE_SCALE="1.5"`).
 
 인물 그림은 `assets/portraits/인물id.png`로 넣으면 코드 수정 없이 적용됩니다(`professor`, `senior`, `rival`, `junior`). 없는 인물은 색 원 아바타로 표시됩니다. 자세한 규칙은 `assets/portraits/README.txt`에 있습니다.
 
