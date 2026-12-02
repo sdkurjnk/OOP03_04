@@ -25,8 +25,9 @@ from gradlife.io.loader import GameLoader  # noqa: E402
 from gradlife.io.resources import ResourceLocator  # noqa: E402
 from gradlife.model.action import RestAction, WeekPlan  # noqa: E402
 from gradlife.model.condition import DataError  # noqa: E402
+from gradlife.model.context import GameContext  # noqa: E402
 from gradlife.model.dialogue import ChoiceView, SceneRunner  # noqa: E402
-from gradlife.model.stats import StatType  # noqa: E402
+from gradlife.model.stats import ChangeObserver, StatType  # noqa: E402
 from gradlife.model.turn import NextStep, TurnManager  # noqa: E402
 
 MAX_FRAMES = 3000
@@ -192,6 +193,34 @@ class TurnManagerTest(unittest.TestCase):
         turns.ctx.stats.change(StatType.MENTAL, -1000)
         self.assertEqual(turns.advance(), NextStep.SHOW_ENDING)
         self.assertEqual(turns.decide_ending().id, "burnout")
+
+
+class ObserverTest(unittest.TestCase):
+    def test_professor_follows_week_changes(self):
+        """교수는 주차 변화를 구독해서 마감 주간에 태도를 바꾸고, 되감으면 원래대로 돌아온다."""
+        ctx = GameContext()
+        professor = ctx.find_character("professor")
+        ctx.set_week(7)
+        self.assertEqual(professor.strategy.label, "마감 예민")
+        ctx.restore(3, frozenset())
+        self.assertEqual(professor.strategy.label, "평소")
+
+    def test_values_stay_in_range(self):
+        """스탯과 호감도는 범위를 넘지 않고, 실제로 바뀐 만큼만 알린다."""
+        ctx = GameContext()
+        changes = []
+
+        class Recorder(ChangeObserver):
+            def on_stat_changed(self, stat, old, new):
+                changes.append((stat, old, new))
+
+        ctx.add_observer(Recorder())
+        ctx.stats.change(StatType.MENTAL, 1000)
+        ctx.stats.change(StatType.MENTAL, 1000)
+        self.assertEqual(changes, [(StatType.MENTAL, 70, 100)])
+        professor = ctx.find_character("professor")
+        professor.change_affection(-1000)
+        self.assertEqual(professor.affection, professor.MIN_AFFECTION)
 
 
 class DataValidationTest(unittest.TestCase):
