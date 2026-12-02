@@ -14,8 +14,9 @@ from .ending import Ending, EndingJudge
 from .event import EventManager
 from .loader import load_endings, load_events, load_scenes
 from .memento import GameMemento, Phase, SaveManager
+from .display import detect_scale, enable_dpi_awareness
 from .stats import StatType
-from .ui import HEIGHT, WIDTH, Fonts, Theme, draw_card, set_asset_dir
+from .ui import HEIGHT, WIDTH, Canvas, Fonts, Theme, draw_card, set_asset_dir
 
 
 class Game:
@@ -23,10 +24,13 @@ class Game:
     TOAST_SECONDS = 2.2
 
     def __init__(self, base_dir: str, data_dir: str, save_path: str) -> None:
+        enable_dpi_awareness()   # pygame.init()보다 먼저
         pygame.init()
         pygame.display.set_caption("대학원 생존기 : 1학기를 버텨라")
-        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
-        self.fonts = Fonts(base_dir)
+        scale = detect_scale(WIDTH, HEIGHT)
+        screen = pygame.display.set_mode((round(WIDTH * scale), round(HEIGHT * scale)))
+        self.canvas = Canvas(screen, scale)
+        self.fonts = Fonts(base_dir, scale)
         set_asset_dir(base_dir)
 
         self.actions = ActionCatalog()
@@ -88,11 +92,11 @@ class Game:
             if event.type == pygame.QUIT:
                 self.running = False
                 return
-            self.state.handle_event(self, event)
+            self.state.handle_event(self, self.canvas.logical_event(event))
             self._apply_state_change()
         self.state.update(self, dt)
         self._apply_state_change()
-        self.state.draw(self, self.screen)
+        self.state.draw(self, self.canvas)
         self._draw_toast(dt)
 
     def change_state(self, state) -> None:
@@ -115,10 +119,11 @@ class Game:
             return
         self._toast_left -= dt
         font = self.fonts.get(16, bold=True)
-        image = font.render(self._toast, True, (255, 255, 255))
-        rect = image.get_rect(center=(WIDTH // 2, HEIGHT - 44)).inflate(36, 20)
-        draw_card(self.screen, rect, Theme.TEXT, rect.height // 2)
-        self.screen.blit(image, image.get_rect(center=rect.center))
+        width, height = font.size(self._toast)
+        rect = pygame.Rect(0, 0, width + 36, height + 20)
+        rect.center = (WIDTH // 2, HEIGHT - 44)
+        draw_card(self.canvas, rect, Theme.TEXT, rect.height // 2)
+        self.canvas.blit(font.render(self._toast, True, (255, 255, 255)), rect.center, "center")
 
     # ── 진행 ──
 

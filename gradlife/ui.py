@@ -42,44 +42,138 @@ STAT_COLORS = {
     "paper": (255, 148, 43),
 }
 
-# 한글이 나오는 글꼴을 운영체제별로 찾는다. assets/font.ttf를 두면 그것을 먼저 쓴다.
+# 한글이 나오는 글꼴을 운영체제별로 찾는다. (보통 글꼴, 굵은 글꼴) 쌍이며,
+# 굵은 글꼴 파일이 없으면 보통 글꼴을 가짜로 굵게 그린다.
+# assets/font.ttf(와 assets/font-bold.ttf)를 두면 그것을 먼저 쓴다.
 _FONT_FILES = [
-    "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-    "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
-    "C:/Windows/Fonts/malgun.ttf",
-    "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    ("/System/Library/Fonts/AppleSDGothicNeo.ttc", None),
+    ("/System/Library/Fonts/Supplemental/AppleGothic.ttf", None),
+    ("C:/Windows/Fonts/malgun.ttf", "C:/Windows/Fonts/malgunbd.ttf"),
+    ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+     "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
 ]
 _FONT_NAMES = ["malgungothic", "applesdgothicneo", "nanumgothic", "notosanscjkkr",
                "notosanskr", "applegothic", "gulim"]
 
 
+class ScaledFont:
+    """논리 좌표로 크기를 재고, 화면 배율만큼 큰 글자를 그리는 글꼴.
+
+    size()와 get_height()는 논리 좌표(WIDTH×HEIGHT 기준)로 돌려주고,
+    render()는 실제 화면 크기의 이미지를 돌려준다. 이미지는 Canvas.blit()으로 붙인다.
+    """
+
+    def __init__(self, font: pygame.font.Font, scale: float) -> None:
+        self._font = font
+        self._scale = scale
+
+    def render(self, text: str, antialias: bool, color) -> pygame.Surface:
+        return self._font.render(text, antialias, color)
+
+    def size(self, text: str) -> tuple[int, int]:
+        width, height = self._font.size(text)
+        return round(width / self._scale), round(height / self._scale)
+
+    def get_height(self) -> int:
+        return round(self._font.get_height() / self._scale)
+
+
 class Fonts:
-    def __init__(self, base_dir: str) -> None:
-        self.path = self._find(base_dir)
-        self._cache: dict[tuple[int, bool], pygame.font.Font] = {}
+    def __init__(self, base_dir: str, scale: float = 1.0) -> None:
+        self.scale = scale
+        self.path, self.bold_path = self._find(base_dir)
+        if self.path is None:
+            print("한글 글꼴을 찾지 못해 기본 글꼴을 씁니다. 한글이 깨지면 assets/font.ttf를 넣어 주세요.",
+                  file=sys.stderr)
+        self._cache: dict[tuple[int, bool], ScaledFont] = {}
 
     @staticmethod
-    def _find(base_dir: str) -> str | None:
-        for path in [os.path.join(base_dir, "assets", "font.ttf")] + _FONT_FILES:
-            if os.path.isfile(path):
-                return path
+    def _find(base_dir: str) -> tuple[str | None, str | None]:
+        """(보통 글꼴 경로, 굵은 글꼴 경로)를 돌려준다. 없으면 None."""
+        assets = os.path.join(base_dir, "assets")
+        candidates = [(os.path.join(assets, "font.ttf"), os.path.join(assets, "font-bold.ttf"))]
+        for regular, bold in candidates + _FONT_FILES:
+            if os.path.isfile(regular):
+                return regular, bold if bold and os.path.isfile(bold) else None
         for name in _FONT_NAMES:
             path = pygame.font.match_font(name)
             if path:
-                return path
-        return None   # 기본 글꼴로 대체된다(한글이 깨질 수 있음)
+                return path, None
+        return None, None   # 기본 글꼴로 대체된다(한글이 깨질 수 있음)
 
-    def get(self, size: int, bold: bool = False) -> pygame.font.Font:
+    def get(self, size: int, bold: bool = False) -> ScaledFont:
         key = (size, bold)
         if key not in self._cache:
-            font = pygame.font.Font(self.path, size)
-            font.set_bold(bold)
-            self._cache[key] = font
+            use_bold_file = bold and self.bold_path is not None
+            path = self.bold_path if use_bold_file else self.path
+            font = pygame.font.Font(path, max(1, round(size * self.scale)))
+            if bold and not use_bold_file:
+                font.set_bold(True)   # 굵은 글꼴 파일이 없을 때만 가짜로 굵게 그린다
+            self._cache[key] = ScaledFont(font, self.scale)
         return self._cache[key]
 
 
-def wrap(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
+class Canvas:
+    """논리 좌표(WIDTH×HEIGHT)로 그리면 화면 배율만큼 키워서 실제 화면에 그린다.
+
+    도형은 실제 해상도에서 직접 그리고 글자는 큰 글꼴로 렌더링하므로,
+    완성된 화면을 확대하는 방식과 달리 고해상도 화면에서도 선명하다.
+    """
+
+    def __init__(self, surface: pygame.Surface, scale: float) -> None:
+        self.surface = surface
+        self.scale = scale
+
+    def px(self, value: float) -> int:
+        """논리 길이를 실제 픽셀 길이로."""
+        return round(value * self.scale)
+
+    def to_logical(self, pos) -> tuple[int, int]:
+        """실제 화면 좌표(마우스 위치 등)를 논리 좌표로."""
+        return int(pos[0] / self.scale), int(pos[1] / self.scale)
+
+    def logical_event(self, event: pygame.event.Event) -> pygame.event.Event:
+        """마우스 이벤트라면 좌표를 논리 좌표로 바꾼 사본을, 아니면 그대로 돌려준다."""
+        if not hasattr(event, "pos"):
+            return event
+        return pygame.event.Event(event.type, {**event.dict, "pos": self.to_logical(event.pos)})
+
+    def _point(self, pos) -> tuple[int, int]:
+        return self.px(pos[0]), self.px(pos[1])
+
+    def _rect(self, rect) -> pygame.Rect:
+        rect = pygame.Rect(rect)
+        left, top = self.px(rect.left), self.px(rect.top)
+        return pygame.Rect(left, top, self.px(rect.right) - left, self.px(rect.bottom) - top)
+
+    def _width(self, width: int) -> int:
+        return max(1, self.px(width)) if width else 0
+
+    def fill(self, color) -> None:
+        self.surface.fill(color)
+
+    def line(self, color, start, end, width: int = 1) -> None:
+        pygame.draw.line(self.surface, color, self._point(start), self._point(end),
+                         max(1, self.px(width)))
+
+    def circle(self, color, center, radius: float, width: int = 0) -> None:
+        pygame.draw.circle(self.surface, color, self._point(center), self.px(radius),
+                           self._width(width))
+
+    def rect(self, color, rect, radius: int = 0, width: int = 0) -> None:
+        pygame.draw.rect(self.surface, color, self._rect(rect), self._width(width),
+                         border_radius=self.px(radius))
+
+    def blit(self, image: pygame.Surface, pos, anchor: str = "topleft") -> None:
+        """실제 크기 이미지를 논리 좌표 pos에 붙인다. anchor는 pos가 이미지의 어느 점인지."""
+        target = image.get_rect()
+        setattr(target, anchor, self._point(pos))
+        self.surface.blit(image, target)
+
+
+def wrap(font: ScaledFont, text: str, max_width: int) -> list[str]:
     """너비에 맞춰 줄을 나눈다. 띄어쓰기에서 끊고, 한 단어가 너무 길면 글자 단위로 끊는다."""
     lines: list[str] = []
     for paragraph in text.split("\n"):
@@ -101,38 +195,33 @@ def wrap(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
     return lines
 
 
-def draw_text(surface: pygame.Surface, font: pygame.font.Font, text: str, color, pos,
+def draw_text(surface: Canvas, font: ScaledFont, text: str, color, pos,
               max_width: int | None = None, line_gap: int = 6, align: str = "left") -> int:
     """글을 그리고 마지막 줄 아래의 y좌표를 돌려준다. pos는 align에 따라 왼쪽/가운데/오른쪽 기준점."""
     x, y = pos
     lines = wrap(font, text, max_width) if max_width else text.split("\n")
     for line in lines:
         image = font.render(line, True, color)
-        if align == "center":
-            surface.blit(image, (x - image.get_width() // 2, y))
-        elif align == "right":
-            surface.blit(image, (x - image.get_width(), y))
-        else:
-            surface.blit(image, (x, y))
+        anchor = {"center": "midtop", "right": "topright"}.get(align, "topleft")
+        surface.blit(image, (x, y), anchor)
         y += font.get_height() + line_gap
     return y - line_gap
 
 
-def draw_card(surface: pygame.Surface, rect, color=Theme.CARD, radius: int = 18,
+def draw_card(surface: Canvas, rect, color=Theme.CARD, radius: int = 18,
               border=None) -> None:
-    pygame.draw.rect(surface, color, rect, border_radius=radius)
+    surface.rect(color, rect, radius)
     if border:
-        pygame.draw.rect(surface, border, rect, width=1, border_radius=radius)
+        surface.rect(border, rect, radius, width=1)
 
-
-def draw_gauge(surface: pygame.Surface, rect, ratio: float, color) -> None:
+def draw_gauge(surface: Canvas, rect, ratio: float, color) -> None:
     rect = pygame.Rect(rect)
     radius = rect.height // 2
-    pygame.draw.rect(surface, Theme.TRACK, rect, border_radius=radius)
+    surface.rect(Theme.TRACK, rect, radius)
     ratio = max(0.0, min(1.0, ratio))
     if ratio > 0:
         fill = pygame.Rect(rect.x, rect.y, max(rect.height, int(rect.width * ratio)), rect.height)
-        pygame.draw.rect(surface, color, fill, border_radius=radius)
+        surface.rect(color, fill, radius)
 
 
 class Portraits:
@@ -205,27 +294,27 @@ def set_asset_dir(base_dir: str) -> None:
     _portraits = Portraits(base_dir)
 
 
-def draw_avatar(surface: pygame.Surface, fonts: Fonts, center, radius: int, char_id: str,
+def draw_avatar(surface: Canvas, fonts: Fonts, center, radius: int, char_id: str,
                 name: str) -> None:
     """인물 그림이 있으면 그림을, 없으면 색 원에 이름 한 글자를 그린다."""
-    portrait = _portraits.get(char_id, radius) if _portraits else None
+    portrait = _portraits.get(char_id, surface.px(radius)) if _portraits else None
     if portrait is not None:
-        surface.blit(portrait, portrait.get_rect(center=center))
+        surface.blit(portrait, center, "center")
         return
     color = AVATAR_COLORS.get(char_id, Theme.FAINT)
-    pygame.draw.circle(surface, color, center, radius)
+    surface.circle(color, center, radius)
     initial = name.split()[-1][0] if name else "?"
     font = fonts.get(max(12, int(radius * 0.95)), bold=True)
     image = font.render(initial, True, (255, 255, 255))
-    surface.blit(image, image.get_rect(center=center))
+    surface.blit(image, center, "center")
 
 
-def draw_chip(surface: pygame.Surface, font: pygame.font.Font, text: str, pos,
+def draw_chip(surface: Canvas, font: ScaledFont, text: str, pos,
               fg=Theme.ACCENT, bg=Theme.ACCENT_SOFT) -> pygame.Rect:
-    image = font.render(text, True, fg)
-    rect = pygame.Rect(pos[0], pos[1], image.get_width() + 16, image.get_height() + 8)
-    pygame.draw.rect(surface, bg, rect, border_radius=rect.height // 2)
-    surface.blit(image, (rect.x + 8, rect.y + 4))
+    width, height = font.size(text)
+    rect = pygame.Rect(pos[0], pos[1], width + 16, height + 8)
+    surface.rect(bg, rect, rect.height // 2)
+    surface.blit(font.render(text, True, fg), (rect.x + 8, rect.y + 4))
     return rect
 
 
@@ -249,26 +338,25 @@ class Button:
             return True
         return False
 
-    def draw(self, surface: pygame.Surface, fonts: Fonts) -> None:
-        hover = self.enabled and self.rect.collidepoint(pygame.mouse.get_pos())
+    def draw(self, surface: Canvas, fonts: Fonts) -> None:
+        hover = self.enabled and self.rect.collidepoint(surface.to_logical(pygame.mouse.get_pos()))
         if self.style == "primary":
             if not self.enabled:
                 bg, fg = Theme.TRACK, Theme.FAINT
             else:
                 bg, fg = (Theme.ACCENT_HOVER if hover else Theme.ACCENT), (255, 255, 255)
-            pygame.draw.rect(surface, bg, self.rect, border_radius=14)
+            surface.rect(bg, self.rect, 14)
             self._center(surface, fonts.get(18, bold=True), fg)
         elif self.style == "secondary":
             bg = Theme.LINE if hover else Theme.BG
             fg = Theme.TEXT if self.enabled else Theme.FAINT
-            pygame.draw.rect(surface, bg, self.rect, border_radius=14)
+            surface.rect(bg, self.rect, 14)
             self._center(surface, fonts.get(16, bold=True), fg)
         else:
             self._draw_card(surface, fonts, hover)
 
     def _center(self, surface, font, color) -> None:
-        image = font.render(self.label, True, color)
-        surface.blit(image, image.get_rect(center=self.rect.center))
+        surface.blit(font.render(self.label, True, color), self.rect.center, "center")
 
     def _draw_card(self, surface, fonts, hover) -> None:
         border = Theme.ACCENT if hover else Theme.LINE
@@ -276,10 +364,9 @@ class Button:
         x = self.rect.x + 16
         if self.badge:
             badge_rect = pygame.Rect(x, self.rect.y + 14, 26, 26)
-            pygame.draw.rect(surface, Theme.BG if not hover else Theme.CARD, badge_rect,
-                             border_radius=8)
+            surface.rect(Theme.BG if not hover else Theme.CARD, badge_rect, 8)
             image = fonts.get(14, bold=True).render(self.badge, True, Theme.SUB)
-            surface.blit(image, image.get_rect(center=badge_rect.center))
+            surface.blit(image, badge_rect.center, "center")
             x += 36
         width = self.rect.right - 14 - x
         title_font = fonts.get(18, bold=True)

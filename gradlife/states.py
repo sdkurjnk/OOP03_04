@@ -232,21 +232,21 @@ class WeekPlanningState(GameState):
         draw_text(surface, fonts.get(15), f"/ {GameContext.TOTAL_WEEKS}주", Theme.SUB,
                   (28 + fonts.get(28, bold=True).size(f"{week}주차")[0] + 8, 33))
         left, right, y = 250, 950, 30
-        pygame.draw.line(surface, Theme.LINE, (left, y), (right, y), 4)
+        surface.line(Theme.LINE, (left, y), (right, y), 4)
         step = (right - left) / (GameContext.TOTAL_WEEKS - 1)
-        pygame.draw.line(surface, Theme.ACCENT, (left, y), (left + step * (week - 1), y), 4)
+        surface.line(Theme.ACCENT, (left, y), (left + step * (week - 1), y), 4)
         for w in range(1, GameContext.TOTAL_WEEKS + 1):
             x = int(left + step * (w - 1))
             milestone = w in self.MILESTONES
             radius = 7 if milestone else 4
             if w < week:
-                pygame.draw.circle(surface, Theme.ACCENT, (x, y), radius)
+                surface.circle(Theme.ACCENT, (x, y), radius)
             elif w == week:
-                pygame.draw.circle(surface, Theme.ACCENT, (x, y), radius + 3)
-                pygame.draw.circle(surface, Theme.CARD, (x, y), radius - 1)
+                surface.circle(Theme.ACCENT, (x, y), radius + 3)
+                surface.circle(Theme.CARD, (x, y), radius - 1)
             else:
-                pygame.draw.circle(surface, Theme.CARD, (x, y), radius)
-                pygame.draw.circle(surface, Theme.FAINT, (x, y), radius, 2)
+                surface.circle(Theme.CARD, (x, y), radius)
+                surface.circle(Theme.FAINT, (x, y), radius, 2)
             if milestone:
                 draw_text(surface, fonts.get(12), self.MILESTONES[w],
                           Theme.TEXT if w == week else Theme.SUB, (x, y + 14), align="center")
@@ -365,7 +365,7 @@ class WeekRunState(GameState):
             y = draw_text(surface, fonts.get(14), note, Theme.SUB, (x, y + 4), rect.width - 48) + 4
 
         y += 12
-        pygame.draw.line(surface, Theme.LINE, (x, y), (right, y))
+        surface.line(Theme.LINE, (x, y), (right, y))
         y += 14
         draw_text(surface, fonts.get(14, bold=True), "연구실 반응", Theme.SUB, (x, y))
         y += 30
@@ -506,8 +506,7 @@ class SceneState(GameState):
             self._draw_speaker(game, surface, stage)
         else:
             dots = fonts.get(40, bold=True).render("· · ·", True, Theme.LINE)
-            surface.blit(dots, dots.get_rect(center=stage.center))
-
+            surface.blit(dots, stage.center, "center")
         box = pygame.Rect(24, 438, 952, 218)
         draw_card(surface, box)
         y = box.y + 22
@@ -532,7 +531,7 @@ class SceneState(GameState):
         fonts = game.fonts
         character = game.ctx.find_character(self._line.speaker_id)
         center = (stage.centerx, stage.y + 140)
-        pygame.draw.circle(surface, Theme.BG, center, 92)
+        surface.circle(Theme.BG, center, 92)
         draw_avatar(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker)
         draw_text(surface, fonts.get(20, bold=True), self._line.speaker, Theme.TEXT,
                   (stage.centerx, stage.y + 244), align="center")
@@ -583,7 +582,7 @@ class EndingState(GameState):
                       card.width - 80, 10)
 
         y = max(y + 26, 330)
-        pygame.draw.line(surface, Theme.LINE, (card.x + 40, y), (card.right - 40, y))
+        surface.line(Theme.LINE, (card.x + 40, y), (card.right - 40, y))
         y += 20
         left, mid = card.x + 40, card.centerx + 16
         draw_text(surface, fonts.get(14, bold=True), "한 학기의 결과", Theme.SUB, (left, y))
