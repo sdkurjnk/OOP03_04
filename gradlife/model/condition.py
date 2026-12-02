@@ -6,14 +6,11 @@ import re
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Callable
 
+from .errors import DataError
 from .stats import StatType, parse_stat
 
 if TYPE_CHECKING:
     from .context import GameContext
-
-
-class DataError(Exception):
-    """데이터 파일의 내용이 잘못됐을 때."""
 
 
 class Condition(ABC):

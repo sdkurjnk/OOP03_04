@@ -10,7 +10,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .condition import Condition, DataError
+from .condition import Condition
+from .errors import DataError
 from .effect import Effect
 
 if TYPE_CHECKING:

@@ -4,7 +4,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
-from .condition import DataError
+from .errors import DataError
 from .stats import StatType, parse_stat
 
 if TYPE_CHECKING:

@@ -5,7 +5,7 @@
 import argparse
 import sys
 
-from gradlife.model.condition import DataError
+from gradlife.model.errors import DataError
 from gradlife.game import Game
 from gradlife.io.resources import ResourceLocator
 

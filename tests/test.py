@@ -25,9 +25,9 @@ from gradlife.io.loader import GameLoader  # noqa: E402
 from gradlife.io.resources import ResourceLocator  # noqa: E402
 from gradlife.io.save_file import SaveFile  # noqa: E402
 from gradlife.model.action import RestAction, WeekPlan  # noqa: E402
-from gradlife.model.condition import DataError  # noqa: E402
 from gradlife.model.context import GameContext  # noqa: E402
 from gradlife.model.dialogue import Choice, ChoiceOption, ChoiceView, SceneRunner  # noqa: E402
+from gradlife.model.errors import DataError  # noqa: E402
 from gradlife.model.memento import CheckpointHistory, Phase  # noqa: E402
 from gradlife.model.stats import ChangeObserver, StatType  # noqa: E402
 from gradlife.model.turn import NextStep, TurnManager  # noqa: E402
@@ -233,6 +233,13 @@ class RulesTest(unittest.TestCase):
                          ChoiceOption("혼자 밤을 새운다", "몸이 축난다"))
         self.assertEqual(Choice("그냥 간다", None, "").option(), ChoiceOption("그냥 간다"))
 
+    def test_registry_finds_characters_by_id(self):
+        """인물 목록은 등록한 순서대로 돌고, id로 찾을 수 있다."""
+        ctx = GameContext()
+        self.assertEqual([c.id for c in ctx.characters], ["professor", "senior", "rival", "junior"])
+        self.assertEqual(ctx.find_character("rival").name, "동기 태민")
+        self.assertIsNone(ctx.find_character("nobody"))
+
     def test_low_and_collapsed_use_the_same_vital_stats(self):
         """멘탈과 체력만 위험 표시와 쓰러짐 판정에 쓰인다."""
         ctx = GameContext()
@@ -336,6 +343,14 @@ class DataValidationTest(unittest.TestCase):
         """씬 분기 조건의 인물 이름에 오타가 있으면 시작할 때 DataError가 난다."""
         data_dir = self.copy_data()
         self.replace_in(data_dir, "scenes.txt", "n4 if senior >= 50", "n4 if seniorr >= 50")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+    def test_unknown_node_kind_is_rejected(self):
+        """씬 파일에 없는 노드 종류를 쓰면 게임을 시작할 때 DataError가 난다."""
+        data_dir = self.copy_data()
+        with open(os.path.join(data_dir, "scenes.txt"), "a", encoding="utf-8") as file:
+            file.write("\n@scene broken | 깨진 씬\nn1 jump somewhere\n")
         with self.assertRaises(DataError):
             make_game(self, data_dir)
 
