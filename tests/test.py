@@ -163,6 +163,15 @@ class DataValidationTest(unittest.TestCase):
         shutil.copytree(os.path.join(ROOT, "data"), data_dir)
         return data_dir
 
+    def replace_in(self, data_dir: str, filename: str, old: str, new: str) -> None:
+        """데이터 파일 한 곳을 바꿔 오타를 만든다."""
+        path = os.path.join(data_dir, filename)
+        with open(path, encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn(old, text)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text.replace(old, new, 1))
+
     def test_event_pointing_to_unknown_scene_is_rejected(self):
         """없는 씬을 가리키는 이벤트는 게임을 시작할 때 DataError가 난다."""
         data_dir = self.copy_data()
@@ -176,6 +185,36 @@ class DataValidationTest(unittest.TestCase):
         data_dir = self.copy_data()
         with open(os.path.join(data_dir, "events.txt"), "a", encoding="utf-8") as file:
             file.write("\nbroken | 10 | once | mentall <= 10 | first_meeting\n")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+    def test_condition_typo_after_short_circuit_is_rejected(self):
+        """and 뒤에 있어 계산되지 않는 조건의 오타도 시작할 때 잡는다."""
+        data_dir = self.copy_data()
+        self.replace_in(data_dir, "endings.txt", "flag collab and senior >= 60",
+                        "flag collab and seniorr >= 60")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+    def test_scene_effect_typo_is_rejected(self):
+        """씬 선택지 효과의 인물 이름에 오타가 있으면 시작할 때 DataError가 난다."""
+        data_dir = self.copy_data()
+        self.replace_in(data_dir, "scenes.txt", "| senior +4, research +3 |",
+                        "| seniorr +4, research +3 |")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+    def test_scene_condition_typo_is_rejected(self):
+        """씬 분기 조건의 인물 이름에 오타가 있으면 시작할 때 DataError가 난다."""
+        data_dir = self.copy_data()
+        self.replace_in(data_dir, "scenes.txt", "n4 if senior >= 50", "n4 if seniorr >= 50")
+        with self.assertRaises(DataError):
+            make_game(self, data_dir)
+
+    def test_scene_speaker_typo_is_rejected(self):
+        """대사 화자 이름에 오타가 있으면 시작할 때 DataError가 난다."""
+        data_dir = self.copy_data()
+        self.replace_in(data_dir, "scenes.txt", "bad5 line senior |", "bad5 line seniorr |")
         with self.assertRaises(DataError):
             make_game(self, data_dir)
 

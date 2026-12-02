@@ -65,6 +65,9 @@ class DialogueNode(ABC):
     def resolve_auto(self, following: str) -> None:
         """AUTO를 실제 id로 바꾼다."""
 
+    def validate(self, ctx: "GameContext") -> None:
+        """데이터 오류(없는 인물 이름 등)가 있으면 DataError. 기본은 검사할 것이 없음."""
+
 
 class LineNode(DialogueNode):
     """대사 한 줄."""
@@ -81,6 +84,10 @@ class LineNode(DialogueNode):
         character = ctx.find_character(self._speaker_id)
         name = character.name if character else self._speaker_id
         return LineView(self._speaker_id, name, self._text)
+
+    def validate(self, ctx):
+        if self._speaker_id not in ("-", "me") and ctx.find_character(self._speaker_id) is None:
+            raise DataError(f"대사에 없는 화자: {self._speaker_id}")
 
     def resolve(self, ctx, choice):
         return StepResult(self._next)
@@ -123,6 +130,10 @@ class ChoiceNode(DialogueNode):
     def links(self):
         return [choice.next for choice in self._choices]
 
+    def validate(self, ctx):
+        for choice in self._choices:
+            choice.effect.validate(ctx)
+
     def resolve_auto(self, following):
         for choice in self._choices:
             if choice.next == AUTO:
@@ -145,6 +156,9 @@ class ConditionNode(DialogueNode):
     def links(self):
         return [self._if_true, self._if_false]
 
+    def validate(self, ctx):
+        self._condition.validate(ctx)
+
     def resolve_auto(self, following):
         if self._if_true == AUTO:
             self._if_true = following
@@ -165,6 +179,9 @@ class EffectNode(DialogueNode):
     def resolve(self, ctx, choice):
         self._effect.apply(ctx)
         return StepResult(self._next, self._effect.describe(ctx))
+
+    def validate(self, ctx):
+        self._effect.validate(ctx)
 
     def links(self):
         return [self._next]
@@ -210,3 +227,11 @@ class Scene:
                 if link != END and link not in self._nodes:
                     raise DataError(
                         f"씬 '{self.id}'의 노드 '{node.id}'가 없는 노드 '{link}'를 가리킵니다")
+
+    def validate(self, ctx: "GameContext") -> None:
+        """모든 노드를 검사한다. 오류에는 씬과 노드 id를 붙인다."""
+        for node in self._nodes.values():
+            try:
+                node.validate(ctx)
+            except DataError as error:
+                raise DataError(f"씬 '{self.id}'의 노드 '{node.id}': {error}") from None
