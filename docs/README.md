@@ -95,6 +95,14 @@ flowchart LR
 
 마지막 항목은 pygame 때문에 필요했습니다. pygame은 매 프레임 이벤트 루프가 돌아야 해서 노드가 입력을 기다리며 멈출 수 없습니다. 그래서 게임 로직 모듈은 pygame을 불러오지 않고, 화면은 `ui.py`와 `states.py`만 다룹니다.
 
+## 유스케이스 다이어그램
+
+[`uml/usecase.md`](uml/usecase.md)를 참고하세요.
+
+## 액티비티 다이어그램
+
+[`uml/activity.md`](uml/activity.md)를 참고하세요.
+
 ## 클래스 다이어그램
 
 ```mermaid
