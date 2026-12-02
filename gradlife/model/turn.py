@@ -7,13 +7,13 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Iterable
 
 from .action import WeekPlan
 from .context import GameContext
 from .dialogue import Scene
 from .ending import Ending, EndingJudge
 from .event import EventManager
+from .memento import GameMemento, Phase
 from .stats import StatType
 
 
@@ -110,9 +110,19 @@ class TurnManager:
     def decide_ending(self) -> Ending:
         return self.endings.decide(self.ctx)
 
-    @property
-    def pending_scenes(self) -> tuple[str, ...]:
-        return tuple(self._pending_scenes)
+    # ── [Memento] 만들기와 복원은 TurnManager(Originator)만 한다 ──
 
-    def restore_pending_scenes(self, scene_ids: Iterable[str]) -> None:
-        self._pending_scenes = deque(s for s in scene_ids if s in self.scenes)
+    def create_memento(self, phase: Phase, scene_id: str = "", node_id: str = "") -> GameMemento:
+        return GameMemento(
+            context=self.ctx.save_state(),
+            fired_events=self.events.fired,
+            pending_scenes=tuple(self._pending_scenes),
+            phase=phase,
+            scene_id=scene_id,
+            node_id=node_id,
+        )
+
+    def restore(self, memento: GameMemento) -> None:
+        self.ctx.restore_state(memento.context)
+        self.events.restore_fired(memento.fired_events)
+        self._pending_scenes = deque(s for s in memento.pending_scenes if s in self.scenes)
