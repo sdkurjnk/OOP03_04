@@ -21,9 +21,14 @@ sys.path.insert(0, ROOT)
 import pygame  # noqa: E402
 
 from gradlife.game import Game  # noqa: E402
+from gradlife.io.loader import GameLoader  # noqa: E402
 from gradlife.io.resources import ResourceLocator  # noqa: E402
+from gradlife.model.action import RestAction, WeekPlan  # noqa: E402
 from gradlife.model.condition import DataError  # noqa: E402
+from gradlife.model.dialogue import ChoiceView, SceneRunner  # noqa: E402
 from gradlife.model.stats import StatType  # noqa: E402
+from gradlife.model.turn import NextStep, TurnManager  # noqa: E402
+
 MAX_FRAMES = 3000
 
 
@@ -93,7 +98,7 @@ class PlaythroughTest(unittest.TestCase):
         play_until(game, at_ending)
         self.assertEqual(game.ctx.week, 16)
         self.assertFalse(game.ctx.has_flag("collapsed"))
-        self.assertEqual(game.decide_ending().id, "escape")
+        self.assertEqual(game.turns.decide_ending().id, "escape")
 
     def test_overwork_collapses_before_week_16(self):
         """연구만 계속하면 학기 중간에 쓰러져 번아웃 엔딩이 나온다."""
@@ -101,7 +106,7 @@ class PlaythroughTest(unittest.TestCase):
         play_until(game, at_ending, plan_keys=(pygame.K_1, pygame.K_1))
         self.assertLess(game.ctx.week, 16)
         self.assertTrue(game.ctx.has_flag("collapsed"))
-        self.assertEqual(game.decide_ending().id, "burnout")
+        self.assertEqual(game.turns.decide_ending().id, "burnout")
 
     def test_random_input_does_not_crash(self):
         """무작위 키 입력과 클릭을 넣어도 예외가 나지 않는다."""
@@ -151,6 +156,42 @@ class RewindAndSaveTest(unittest.TestCase):
         self.assertEqual(state_name(game), "WeekPlanningState")
         self.assertEqual(game.ctx.week, 2)
         self.assertEqual(stat_values(game), saved)
+
+
+class TurnManagerTest(unittest.TestCase):
+    """진행 규칙(model)은 pygame 화면 없이 직접 돌릴 수 있다."""
+
+    def finish_week(self, turns: TurnManager) -> NextStep:
+        """씬이 나오면 첫 선택지만 골라 끝까지 보고, 그다음 단계를 돌려준다."""
+        step = turns.advance()
+        while step is NextStep.PLAY_SCENE:
+            scene = turns.next_scene()
+            runner = SceneRunner(scene, turns.ctx, scene.start_id)
+            while not runner.finished:
+                if isinstance(runner.view, ChoiceView):
+                    runner.choose(0)
+                else:
+                    runner.next()
+            step = turns.advance()
+        return step
+
+    def test_week_runs_without_screen(self):
+        """일정을 실행하면 행동마다 결과가 나오고, 다음 주로 넘어간다."""
+        turns = GameLoader(os.path.join(ROOT, "data")).load()
+        plan = WeekPlan()
+        plan.add(RestAction())
+        plan.add(RestAction())
+        report = turns.run_week(plan)
+        self.assertEqual(len(report.entries), 2)
+        self.assertEqual(self.finish_week(turns), NextStep.PLAN_WEEK)
+        self.assertEqual(turns.ctx.week, 2)
+
+    def test_collapse_shows_ending(self):
+        """멘탈이 0이 되면 바로 엔딩으로 간다."""
+        turns = GameLoader(os.path.join(ROOT, "data")).load()
+        turns.ctx.stats.change(StatType.MENTAL, -1000)
+        self.assertEqual(turns.advance(), NextStep.SHOW_ENDING)
+        self.assertEqual(turns.decide_ending().id, "burnout")
 
 
 class DataValidationTest(unittest.TestCase):
