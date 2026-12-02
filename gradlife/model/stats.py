@@ -1,8 +1,8 @@
-"""플레이어 스탯과 변화 통지(Observer) 인터페이스."""
+"""플레이어 스탯과 변화 통지(Observer)."""
 from __future__ import annotations
 
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from .character import Character
@@ -55,7 +55,45 @@ class ChangeObserver:
         pass
 
 
-class Stats:
+class Observable:
+    """[Observer] 관찰자 목록을 들고 변화를 알린다. 알리는 쪽(Stats, Character, GameContext)이 상속한다."""
+
+    def __init__(self) -> None:
+        self._observers: list[ChangeObserver] = []
+
+    def add_observer(self, observer: ChangeObserver) -> None:
+        self._observers.append(observer)
+
+    def _notify(self, call: Callable[[ChangeObserver], None]) -> None:
+        for observer in self._observers:
+            call(observer)
+
+
+class BoundedValue:
+    """항상 low~high 사이로 유지되는 정수. 스탯과 호감도가 쓴다."""
+
+    def __init__(self, value: int, low: int, high: int) -> None:
+        self.low, self.high = low, high
+        self._value = self._clamp(value)
+
+    @property
+    def value(self) -> int:
+        return self._value
+
+    def add(self, amount: int) -> tuple[int, int]:
+        """범위 안에서 더하고 (이전 값, 새 값)을 돌려준다."""
+        old = self._value
+        self._value = self._clamp(old + amount)
+        return old, self._value
+
+    def set(self, value: int) -> None:
+        self._value = self._clamp(value)
+
+    def _clamp(self, value: int) -> int:
+        return max(self.low, min(self.high, value))
+
+
+class Stats(Observable):
     """플레이어의 네 가지 스탯. 값은 항상 0~100으로 유지된다."""
 
     MIN = 0
@@ -68,29 +106,24 @@ class Stats:
     }
 
     def __init__(self) -> None:
-        self._values: dict[StatType, int] = dict(self.INITIAL)
-        self._observers: list[ChangeObserver] = []
+        super().__init__()
+        self._values = {stat: BoundedValue(value, self.MIN, self.MAX)
+                        for stat, value in self.INITIAL.items()}
 
     def get(self, stat: StatType) -> int:
-        return self._values[stat]
+        return self._values[stat].value
 
     def change(self, stat: StatType, amount: int) -> None:
         """범위를 맞춘 뒤, 실제로 바뀌었을 때만 관찰자에게 통지한다."""
-        old = self._values[stat]
-        new = max(self.MIN, min(self.MAX, old + amount))
-        if new == old:
-            return
-        self._values[stat] = new
-        for observer in self._observers:
-            observer.on_stat_changed(stat, old, new)
+        old, new = self._values[stat].add(amount)
+        if new != old:
+            self._notify(lambda observer: observer.on_stat_changed(stat, old, new))
 
     def snapshot(self) -> dict[StatType, int]:
         """관찰자 목록을 뺀 값만 복사해 돌려준다(메멘토용)."""
-        return dict(self._values)
+        return {stat: bounded.value for stat, bounded in self._values.items()}
 
     def restore(self, values: dict[StatType, int]) -> None:
         """메멘토 복원용: 통지하지 않는다."""
-        self._values = dict(values)
-
-    def add_observer(self, observer: ChangeObserver) -> None:
-        self._observers.append(observer)
+        for stat, value in values.items():
+            self._values[stat].set(value)

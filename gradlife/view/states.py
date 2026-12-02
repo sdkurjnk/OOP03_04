@@ -117,8 +117,6 @@ class WeekPlanningState(GameState):
     SLOT_Y = 462
 
     def enter(self, game):
-        for character in game.ctx.characters:
-            character.on_week_start(game.ctx.week)
         game.checkpoint(Phase.PLANNING)
         self.plan = WeekPlan()
 

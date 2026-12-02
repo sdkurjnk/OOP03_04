@@ -5,8 +5,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from .action import ActionKind, ActionResult
-from .stats import ChangeObserver, StatType
-
+from .stats import BoundedValue, ChangeObserver, Observable, StatType
 if TYPE_CHECKING:
     from .context import GameContext
 
@@ -96,11 +95,12 @@ class CaringReaction(ReactionStrategy):
 # ── 인물 ────────────────────────────────────────────────────────
 
 
-class Character(ABC):
+class Character(Observable, ChangeObserver, ABC):
     """연구실 인물.
 
+    호감도 변화를 알리는 쪽(Observable)이면서, 주차 변화를 구독하는 쪽(ChangeObserver)이다.
     호감도 계산은 전략에 맡기고, 서브클래스는 인물 고유의 말투(comment)와
-    주차에 따른 태도 변화(on_week_start)를 담당한다.
+    주차에 따른 태도 변화(on_week_changed)를 담당한다.
     """
 
     MIN_AFFECTION = 0
@@ -109,15 +109,15 @@ class Character(ABC):
 
     def __init__(self, char_id: str, name: str, affection: int,
                  strategy: ReactionStrategy) -> None:
+        super().__init__()
         self.id = char_id
         self.name = name
-        self._affection = affection
+        self._affection = BoundedValue(affection, self.MIN_AFFECTION, self.MAX_AFFECTION)
         self._strategy = strategy
-        self._observers: list[ChangeObserver] = []
 
     @property
     def affection(self) -> int:
-        return self._affection
+        return self._affection.value
 
     @property
     def strategy(self) -> ReactionStrategy:
@@ -125,33 +125,22 @@ class Character(ABC):
 
     def react(self, result: ActionResult, ctx: "GameContext") -> int:
         """행동 결과에 반응하고 실제 호감도 변화량을 돌려준다."""
-        before = self._affection
+        before = self.affection
         self.change_affection(self._strategy.calc_delta(result, ctx))
-        return self._affection - before
+        return self.affection - before
 
     def change_affection(self, amount: int) -> None:
-        old = self._affection
-        new = max(self.MIN_AFFECTION, min(self.MAX_AFFECTION, old + amount))
-        if new == old:
-            return
-        self._affection = new
-        for observer in self._observers:
-            observer.on_affection_changed(self, old, new)
+        old, new = self._affection.add(amount)
+        if new != old:
+            self._notify(lambda observer: observer.on_affection_changed(self, old, new))
 
     def restore_affection(self, value: int) -> None:
-        """메멘토 복원용: 통지하지 않는다."""
-        self._affection = value
-
-    def add_observer(self, observer: ChangeObserver) -> None:
-        self._observers.append(observer)
+        """메멘토 복원용: 범위만 맞추고 통지하지 않는다."""
+        self._affection.set(value)
 
     @abstractmethod
     def comment(self, delta: int) -> str:
         """호감도가 delta만큼 변했을 때 던지는 한마디."""
-
-    def on_week_start(self, week: int) -> None:
-        """주가 시작될 때 불린다. 태도가 바뀌는 인물만 재정의한다."""
-
 
 class Professor(Character):
     role = "지도교수"
@@ -160,7 +149,7 @@ class Professor(Character):
     def __init__(self) -> None:
         super().__init__("professor", "강 교수", 30, AchievementReaction())
 
-    def on_week_start(self, week: int) -> None:
+    def on_week_changed(self, week: int) -> None:
         # 실행 중에 전략을 교체한다: 마감 주간에는 예민해진다.
         deadline = week in self.DEADLINE_WEEKS
         if deadline and not isinstance(self._strategy, DeadlineReaction):

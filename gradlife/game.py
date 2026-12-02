@@ -132,10 +132,7 @@ class Game:
         self.ctx.stats.restore(memento.stats)
         for character in self.ctx.characters:
             if character.id in memento.affection:
-                value = memento.affection[character.id]
-                character.restore_affection(
-                    max(character.MIN_AFFECTION, min(character.MAX_AFFECTION, value)))
-            character.on_week_start(memento.week)   # 주차에 따른 태도(전략)도 다시 맞춘다
+                character.restore_affection(memento.affection[character.id])
         self.turns.events.restore_fired(memento.fired_events)
         self.turns.restore_pending_scenes(memento.pending_scenes)
 
