@@ -35,7 +35,7 @@ classDiagram
         class Button {
             +handle(event) bool
         }
-        class Portraits {
+        class Profiles {
             +get(char_id, radius) Surface
             +draw(surface, fonts, center, radius, char_id)
         }
@@ -122,7 +122,7 @@ classDiagram
     Game *-- TurnManager
     Game *-- CheckpointHistory
     Game *-- SaveFile
-    Game *-- Portraits
+    Game *-- Profiles
     Game ..> GameLoader : loads data
     GameState o-- Button
     GameState ..> TurnManager : asks for next step
