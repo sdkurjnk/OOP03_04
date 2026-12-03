@@ -2,7 +2,7 @@
 
 한 장에 모든 클래스를 그리면 읽기 어려워서 **개요 1장**과 **패턴별 그림 8장**으로 나눴습니다.
 
-- 개요는 핵심 클래스만 계층(model / io / view)으로 묶어 보여 주고, 속성과 메서드는 생략했습니다.
+- 개요는 핵심 클래스만 계층(model / io / view)으로 묶어 보여 주고, 속성은 생략하고 대표 메서드만 적었습니다.
 - 패턴별 그림에는 그 패턴에 참여하는 클래스와 핵심 메서드만 넣었습니다.
 - 데이터만 담는 작은 클래스(`LineView`, `Reaction`, `StepResult` 등)와 열거형은 필요한 그림에만 넣었습니다.
 
@@ -18,35 +18,82 @@
 ```mermaid
 classDiagram
     direction LR
-    class Game
+    class Game {
+        +change_state(state)
+        +advance()
+        +frame(events, dt)
+    }
 
     namespace view {
         class GameState {
             <<abstract>>
+            +handle_event(game, event)
+            +update(game, dt)
+            +draw(game, surface)*
         }
-        class Button
-        class Portraits
+        class Button {
+            +handle(event) bool
+        }
+        class Portraits {
+            +get(char_id, radius) Surface
+            +draw(surface, fonts, center, radius, char_id)
+        }
     }
 
     namespace model {
-        class TurnManager
-        class GameContext
-        class Stats
+        class TurnManager {
+            +run_week(plan) WeekReport
+            +create_memento(phase, scene_id, node_id) GameMemento
+            +restore(memento)
+        }
+        class GameContext {
+            +save_state() ContextState
+            +restore_state(state)
+        }
+        class Stats {
+            +get(stat) int
+            +change(stat, amount)
+        }
         class Character {
             <<abstract>>
+            +react(result, ctx) int
+            +comment(delta)* str
         }
-        class WeekPlan
-        class EventManager
-        class EndingJudge
-        class Scene
-        class SceneRunner
-        class CheckpointHistory
+        class WeekPlan {
+            +add(action) bool
+            +undo() bool
+        }
+        class EventManager {
+            +collect(ctx) list
+        }
+        class EndingJudge {
+            +decide(ctx) Ending
+        }
+        class Scene {
+            +node(id) DialogueNode
+        }
+        class SceneRunner {
+            +next()
+            +choose(index)
+        }
+        class CheckpointHistory {
+            +push(memento)
+            +rewind(skip_current) GameMemento
+        }
     }
 
     namespace io {
-        class GameLoader
-        class SaveFile
-        class ResourceLocator
+        class GameLoader {
+            +load() TurnManager
+        }
+        class SaveFile {
+            +save(memento) bool
+            +load() GameMemento
+        }
+        class ResourceLocator {
+            +detect()$ ResourceLocator
+            +save_path() str
+        }
     }
 
     Game --> GameState : current screen
