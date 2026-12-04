@@ -12,7 +12,7 @@ flowchart TD
     Load --> Week
 
     Week["Start week<br/>(update character attitudes, save checkpoint)"] --> Plan[Plan schedule with 2 actions]
-    Plan -.- PlanNote["Before running:<br/>cancel action, save, load, or rewind"]
+    Plan -.- PlanNote["Any play screen (plan/run/scene):<br/>save, load, or rewind to the last checkpoint.<br/>Cancel a queued action: only while planning."]
     Plan --> Run["Run schedule<br/>(stat changes, character reactions)"]
     Run --> C1{"Mental or Stamina at 0?"}
 
