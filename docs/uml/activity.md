@@ -16,7 +16,7 @@ flowchart TD
     Plan --> Run["Run schedule<br/>(stat changes, character reactions)"]
     Run --> C1{"Mental or Stamina at 0?"}
 
-    C1 -->|yes| Collapse["Ending screen (collapsed)"]
+    C1 -->|yes| Collapse["Set collapsed flag"]
     C1 -->|no| Ev{"Any triggered event?"}
     Ev -->|yes| Scene["Play event scene<br/>(dialogue, choices, effects)"]
     Scene --> C2{"Mental or Stamina at 0?"}
@@ -24,16 +24,15 @@ flowchart TD
     C2 -->|no| Ev
     Ev -->|no| W{"Before week 16?"}
     W -->|"yes: next week"| Week
-    W -->|no| Decide["Decide ending<br/>(check conditions in order)"]
+    W -->|no| Decide
+    Collapse --> Decide["Decide ending<br/>(check conditions in order)"]
     Decide --> Ending[Ending screen]
-
-    Collapse --> End1(((" ")))
-    Ending --> End2(((" ")))
+    Ending --> End(((" ")))
 
     classDef startNode fill:#000,stroke:#000
     classDef endNode fill:#000,stroke:#000
     classDef note fill:#fff8c4,stroke:#c9b458,stroke-dasharray: 4 3
     class Start startNode
-    class End1,End2 endNode
+    class End endNode
     class PlanNote note
 ```

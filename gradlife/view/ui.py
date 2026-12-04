@@ -215,10 +215,10 @@ def draw_gauge(surface: Canvas, rect, ratio: float, color) -> None:
         surface.rect(color, fill, radius)
 
 
-class Portraits:
+class Profiles:
     """인물 그림 보관소. 게임이 하나 만들어 화면들에 빌려준다.
 
-    assets/portraits/<인물 id>.png (또는 .jpg, .jpeg)가 있으면 원 모양으로 잘라 쓰고,
+    assets/profiles/<인물 id>.png (또는 .jpg, .jpeg)가 있으면 원 모양으로 잘라 쓰고,
     파일이 없거나 열 수 없으면 색 원에 이름 한 글자를 대신 그린다.
     """
 
@@ -226,7 +226,7 @@ class Portraits:
     SUPERSAMPLE = 3   # 크게 만든 뒤 줄여서 원 테두리를 부드럽게 한다
 
     def __init__(self, base_dir: str) -> None:
-        self._dir = os.path.join(base_dir, "assets", "portraits")
+        self._dir = os.path.join(base_dir, "assets", "profiles")
         self._originals: dict[str, pygame.Surface | None] = {}
         self._scaled: dict[tuple[str, int], pygame.Surface] = {}
 
@@ -288,6 +288,86 @@ class Portraits:
         image = font.render(initial, True, (255, 255, 255))
         surface.blit(image, center, "center")
         
+class SceneArt:
+    """장면 그림 보관소. 게임이 하나 만들어 장면 화면에 빌려준다.
+
+    assets/scenes/<씬 id>.png (또는 .jpg, .jpeg)가 있으면 무대 카드 자리에 꽉 채워 그린다.
+    픽셀 아트가 뭉개지지 않도록 가장 가까운 픽셀로 확대하고, 비율이 다르면 가운데를 기준으로 자른다.
+    파일이 없으면 draw()가 False를 돌려주고, 화면은 그림 없는 기존 모습으로 그린다.
+    """
+
+    EXTENSIONS = (".png", ".jpg", ".jpeg")
+
+    def __init__(self, base_dir: str) -> None:
+        self._dir = os.path.join(base_dir, "assets", "scenes")
+        self._originals: dict[str, pygame.Surface | None] = {}
+        self._scaled: dict[tuple[str, int, int, int], pygame.Surface] = {}
+
+    def _original(self, scene_id: str) -> pygame.Surface | None:
+        if scene_id not in self._originals:
+            self._originals[scene_id] = self._load(scene_id)
+        return self._originals[scene_id]
+
+    def _load(self, scene_id: str) -> pygame.Surface | None:
+        # 씬 id가 파일 이름이 되므로 폴더 밖을 가리킬 수 있는 문자는 받지 않는다.
+        if not scene_id or not scene_id.replace("_", "").isalnum():
+            return None
+        for extension in self.EXTENSIONS:
+            path = os.path.join(self._dir, scene_id + extension)
+            if not os.path.isfile(path):
+                continue
+            try:
+                return pygame.image.load(path).convert_alpha()
+            except (pygame.error, OSError) as error:
+                print(f"장면 그림을 열 수 없어 그림 없이 진행합니다: {path} ({error})",
+                      file=sys.stderr)
+                return None
+        return None
+
+    def get(self, scene_id: str, width: int, height: int, radius: int = 0) -> pygame.Surface | None:
+        """width×height(실제 픽셀)를 꽉 채우는 그림. 모서리를 radius만큼 둥글게. 그림이 없으면 None."""
+        key = (scene_id, width, height, radius)
+        if key in self._scaled:
+            return self._scaled[key]
+        original = self._original(scene_id)
+        if original is None or width <= 0 or height <= 0:
+            return None
+        src_w, src_h = original.get_size()
+        factor = max(width / src_w, height / src_h)          # 덮어 채우기(cover)
+        big = pygame.transform.scale(original, (max(width, round(src_w * factor)),
+                                                max(height, round(src_h * factor))))
+        crop = pygame.Rect(0, 0, width, height)
+        crop.center = big.get_rect().center
+        picture = big.subsurface(crop).copy()
+        if radius:
+            mask = pygame.Surface((width, height), pygame.SRCALPHA)
+            pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=radius)
+            picture.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)   # 모서리 밖을 투명하게
+        self._scaled[key] = picture
+        return picture
+
+    def draw(self, surface: Canvas, rect, scene_id: str, radius: int = 18) -> bool:
+        """rect(논리 좌표)에 장면 그림을 그린다. 그림이 없으면 아무것도 그리지 않고 False."""
+        rect = pygame.Rect(rect)
+        width = surface.px(rect.right) - surface.px(rect.left)
+        height = surface.px(rect.bottom) - surface.px(rect.top)
+        picture = self.get(scene_id, width, height, surface.px(radius))
+        if picture is None:
+            return False
+        surface.blit(picture, rect.topleft)
+        return True
+
+
+def draw_shade(surface: Canvas, rect, alpha: int = 150, color=(22, 24, 32), radius: int = 18) -> None:
+    """rect 위에 반투명 어둠을 덮는다. 그림 위에 글자나 버튼을 올릴 때 쓴다."""
+    rect = pygame.Rect(rect)
+    width = surface.px(rect.right) - surface.px(rect.left)
+    height = surface.px(rect.bottom) - surface.px(rect.top)
+    shade = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.rect(shade, (*color, alpha), shade.get_rect(), border_radius=surface.px(radius))
+    surface.blit(shade, rect.topleft)
+
+
 def draw_chip(surface: Canvas, font: ScaledFont, text: str, pos,
               fg=Theme.ACCENT, bg=Theme.ACCENT_SOFT) -> pygame.Rect:
     width, height = font.size(text)

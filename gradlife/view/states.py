@@ -14,7 +14,7 @@ from ..model.memento import Phase
 from ..model.stats import Stats, StatType
 from ..model.turn import ActionReport, WeekReport
 from .ui import (HEIGHT, STAT_COLORS, WIDTH, Button, Theme, draw_card, draw_chip, draw_gauge,
-                 draw_text, wrap)
+                 draw_shade, draw_text, wrap)
 
 if TYPE_CHECKING:
     from ..game import Game
@@ -266,7 +266,7 @@ class WeekPlanningState(GameState):
         draw_text(surface, fonts.get(20, bold=True), "연구실 사람들", Theme.TEXT, (44, 358))
         y = 400
         for character in game.ctx.characters:
-            game.portraits.draw(surface, fonts, (64, y + 22), 20, character.id, character.name, character.color)
+            game.profiles.draw(surface, fonts, (64, y + 22), 20, character.id, character.name, character.color)
             draw_text(surface, fonts.get(16, bold=True), character.name, Theme.TEXT, (96, y))
             name_width = fonts.get(16, bold=True).size(character.name)[0]
             draw_text(surface, fonts.get(13), character.role, Theme.SUB,
@@ -340,7 +340,7 @@ class WeekRunState(GameState):
         if not entry.reactions:
             draw_text(surface, fonts.get(15), "아무도 신경 쓰지 않았다.", Theme.FAINT, (x, y))
         for reaction in entry.reactions:
-            game.portraits.draw(surface, fonts, (x + 16, y + 20), 16, reaction.character_id,
+            game.profiles.draw(surface, fonts, (x + 16, y + 20), 16, reaction.character_id,
                                 reaction.name, person_color(game, reaction.character_id))            
             draw_text(surface, fonts.get(15, bold=True), reaction.name, Theme.TEXT, (x + 42, y))
             draw_text(surface, fonts.get(15, bold=True), f"호감도 {signed(reaction.delta)}",
@@ -437,13 +437,22 @@ class SceneState(GameState):
                   (chip.right + 12, 22))
 
         stage = pygame.Rect(24, 84, 952, 342)
-        draw_card(surface, stage)
+        has_art = game.scene_art.draw(surface, stage, self._scene.id)
+        if not has_art:
+            draw_card(surface, stage)
         choosing = self._choosing
         if choosing:
-            draw_text(surface, fonts.get(15), "어떻게 할까?", Theme.SUB, (WIDTH // 2, 100),
-                      align="center")
+            if has_art:
+                draw_shade(surface, stage, alpha=165)   # 선택지 카드가 그림 위에서 잘 읽히도록
+            draw_text(surface, fonts.get(15), "어떻게 할까?",
+                      (235, 236, 240) if has_art else Theme.SUB, (WIDTH // 2, 100), align="center")
         elif self._line.speaker_id:
-            self._draw_speaker(game, surface, stage)
+            if has_art:
+                self._draw_speaker_badge(game, surface, stage)
+            else:
+                self._draw_speaker(game, surface, stage)
+        elif has_art:
+            pass   # 지문: 그림만 보여 준다
         else:
             dots = fonts.get(40, bold=True).render("· · ·", True, Theme.LINE)
             surface.blit(dots, stage.center, "center")
@@ -463,12 +472,19 @@ class SceneState(GameState):
                       (box.right - 24, box.bottom - 30), align="right")
         self.draw_buttons(game, surface)
 
+    def _draw_speaker_badge(self, game, surface, stage):
+        """장면 그림이 있을 때: 그림을 가리지 않게 화자를 왼쪽 아래 구석에 작게 띄운다."""
+        center = (stage.x + 66, stage.bottom - 64)
+        surface.circle((255, 255, 255), center, 50)
+        game.profiles.draw(surface, game.fonts, center, 46, self._line.speaker_id,
+                            self._line.speaker, person_color(game, self._line.speaker_id))
+
     def _draw_speaker(self, game, surface, stage):
         fonts = game.fonts
         character = game.ctx.find_character(self._line.speaker_id)
         center = (stage.centerx, stage.y + 140)
         surface.circle(Theme.BG, center, 92)
-        game.portraits.draw(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker, person_color(game, self._line.speaker_id))
+        game.profiles.draw(surface, fonts, center, 76, self._line.speaker_id, self._line.speaker, person_color(game, self._line.speaker_id))
         draw_text(surface, fonts.get(20, bold=True), self._line.speaker, Theme.TEXT,
                   (stage.centerx, stage.y + 244), align="center")
         if character:
@@ -522,7 +538,7 @@ class EndingState(GameState):
                        STAT_COLORS[stat.value])
         for i, character in enumerate(ctx.characters):
             row = y + i * 36
-            game.portraits.draw(surface, fonts, (mid + 12, row + 12), 12, character.id,
+            game.profiles.draw(surface, fonts, (mid + 12, row + 12), 12, character.id,
                                 character.name, character.color)            
             draw_text(surface, fonts.get(15), character.name, Theme.SUB, (mid + 34, row))
             draw_text(surface, fonts.get(15, bold=True), str(character.affection), Theme.TEXT,
