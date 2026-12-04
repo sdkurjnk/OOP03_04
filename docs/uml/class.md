@@ -2,7 +2,7 @@
 
 한 장에 모든 클래스를 그리면 읽기 어려워서 **개요 1장**과 **패턴별 그림 8장**으로 나눴습니다.
 
-- 개요는 핵심 클래스만 계층(model / io / view)으로 묶어 보여 주고, 속성은 생략하고 대표 메서드만 적었습니다.
+- 개요는 핵심 클래스만 계층(model / io / view)으로 묶어 보여 주고, 핵심 데이터 멤버와 대표 메서드를 적었습니다.
 - 패턴별 그림에는 그 패턴에 참여하는 클래스와 핵심 메서드만 넣었습니다.
 - 데이터만 담는 작은 클래스(`LineView`, `Reaction`, `StepResult` 등)와 열거형은 필요한 그림에만 넣었습니다.
 - 개요의 `<<abstract>>` 클래스(`GameState`, `Character`)는 **구체 서브클래스의 대표(자리표시자)**입니다. 실제로 동작하는 건 구체 클래스이니, 읽을 때 `GameState`는 `TitleState`·`SceneState`… 로, `Character`는 `Professor`·`Senior`… 로 바꿔 읽으면 됩니다(다형성). 서브클래스 목록은 각 패턴 절에 있습니다.
@@ -20,6 +20,13 @@
 classDiagram
     direction LR
     class Game {
+        +FPS: int
+        +TOAST_SECONDS: float
+        +state: GameState
+        +turns: TurnManager
+        +running: bool
+
+        +run()
         +change_state(state)
         +advance()
         +frame(events, dt)
@@ -28,14 +35,20 @@ classDiagram
     namespace view {
         class GameState {
             <<abstract>>
+            +buttons: list~Button~
             +handle_event(game, event)
             +update(game, dt)
             +draw(game, surface)*
         }
         class Button {
+            +label: str
+            +hotkeys
+            +enabled: bool
             +handle(event) bool
         }
         class Profiles {
+            -originals: dict
+            -scaled: dict
             +get(char_id, radius) Surface
             +draw(surface, fonts, center, radius, char_id)
         }
@@ -43,54 +56,82 @@ classDiagram
 
     namespace model {
         class TurnManager {
+            +ctx: GameContext
+            -pending_scenes: deque~str~
             +run_week(plan) WeekReport
             +create_memento(phase, scene_id, node_id) GameMemento
             +restore(memento)
         }
         class GameContext {
+            +stats: Stats
+            +characters: CharacterRegistry
+            -week: int
+            -flags: set~str~
             +save_state() ContextState
             +restore_state(state)
         }
         class Stats {
+            -values: dict
             +get(stat) int
             +change(stat, amount)
         }
         class Character {
             <<abstract>>
+            +id: str
+            +name: str
+            -affection: BoundedValue
+            -strategy: ReactionStrategy
             +react(result, ctx) int
             +comment(delta)* str
         }
         class WeekPlan {
+            +items: list~Action~
             +add(action) bool
             +undo() bool
         }
         class EventManager {
+            -events: list~GameEvent~
+            -fired: set~str~
+            -dirty: bool
             +collect(ctx) list
         }
         class EndingJudge {
+            +endings: list~Ending~
             +decide(ctx) Ending
         }
         class Scene {
+            +id: str
+            +title: str
+            -nodes: dict
             +node(id) DialogueNode
         }
         class SceneRunner {
+            +scene: Scene
+            +node_id: str
+            +view
             +next()
             +choose(index)
         }
         class CheckpointHistory {
+            -mementos: deque~GameMemento~
             +push(memento)
             +rewind(skip_current) GameMemento
         }
         class Action {
             <<abstract>>
+            +kind: ActionKind
             +execute(ctx) ActionResult
         }
         class ReactionStrategy {
             <<abstract>>
+            +label: str
+            +is_alert: bool
             +calc_delta(result, ctx)* int
         }
         class DialogueNode {
             <<abstract>>
+            +id: str
+            +is_checkpoint: bool
             +present(ctx)* view
             +resolve(ctx, choice)* StepResult
         }
@@ -106,13 +147,17 @@ classDiagram
 
     namespace io {
         class GameLoader {
+            -data_dir: str
             +load() TurnManager
         }
         class SaveFile {
+            +path: str
             +save(memento) bool
             +load() GameMemento
         }
         class ResourceLocator {
+            +resource_dir: str
+            +user_dir: str
             +detect()$ ResourceLocator
             +save_path() str
         }
